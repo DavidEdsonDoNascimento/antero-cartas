@@ -818,6 +818,8 @@ de `CardPreview`. `paperLight.test.ts` falha se uma regra escapar do escopo.
 # Painel administrativo
 
 ## D77 — Acesso administrativo: conta única, senha + TOTP, sessão no banco
+> O segundo fator (TOTP) foi substituído por e-mail + senha em **D78**; o restante continua valendo.
+
 Etapa 1 do painel (`/admin`): só o acesso. Guia de operação: `docs/0012_Painel_Admin_Acesso.md`.
 
 - **Conta única por ambiente**, sem tabela de usuários: `ADMIN_PASSWORD_HASH` (scrypt de
@@ -867,3 +869,42 @@ Etapa 1 do painel (`/admin`): só o acesso. Guia de operação: `docs/0012_Paine
   `noindex`, respostas `no-store`, pageviews de `/admin` descartados no analytics e ids
   futuros mascarados no Sentry. A auditoria nunca grava senha, código, token, IP em claro ou
   conteúdo de cartinha.
+
+## D78 — Login administrativo por e-mail + senha, sem TOTP
+Substitui o segundo fator de D77. O resto de D77 continua valendo. Guia: `docs/0012_Painel_Admin_Acesso.md`.
+
+- **Por quê:** o operador decidiu não usar aplicativo autenticador nem código temporário. O
+  login fica igual ao do Antero Pedidos (e-mail + senha). Custo aceito: sem segundo fator,
+  quem obtiver a senha entra. A mitigação é uma senha de ≥ 16 caracteres, única e guardada
+  no gerenciador, os limites abaixo e a troca rápida das credenciais (§7 do guia).
+- **Sem Better Auth:** o Antero Pedidos usa Better Auth porque tem tabela de usuários, papéis,
+  desativação e tela de gestão. Aqui há uma conta só. Adotar a biblioteca traria tabelas,
+  migration e um segundo modelo de sessão para trocar um campo. Reaproveita-se a base de
+  D77: scrypt, sessão no PostgreSQL, cookies, CSRF, guardas, auditoria e limites.
+- **Credenciais:** `ADMIN_LOGIN_EMAIL` (comparado em minúsculas, em tempo constante sobre o
+  SHA-256) e `ADMIN_PASSWORD_HASH`. A senha é verificada mesmo com o e-mail errado, para o
+  tempo não revelar o e-mail, e as duas falhas recebem a mesma resposta. A auditoria
+  distingue o motivo sem gravar o e-mail digitado. `ADMIN_TOTP_SECRET` é ignorada, com um
+  aviso no log.
+- **Sessões antigas:** a impressão das credenciais passou a ter versão
+  (`antero-admin-credentials:v2`) e inclui o e-mail. Toda sessão aberta com TOTP deixa de
+  valer no primeiro acesso depois do deploy, mesmo que a senha não mude. Não precisa de
+  script nem de SQL.
+- **Bloqueio global:** a regra "5 falhas com a senha certa" de D77 deixou de existir: sem o
+  código, não há falha que só quem tem a senha produza. Não foi trocada por nenhum bloqueio
+  global, porque qualquer um dispararia o bloqueio por senha errada.
+  - Ficam: limite por cliente (5/15 min, no banco), rajada em memória (10/min) e teto de 2
+    verificações simultâneas.
+  - Com ≥ 30 falhas no total em 15 min, o servidor só **alerta** no log.
+  - Considerado e descartado: deixar tentar só "clientes conhecidos" (IP que já entrou ou
+    cookie de dispositivo). Impediria o primeiro acesso e o login num computador novo
+    durante um ataque, e acrescentava um cookie e uma regra a mais para uma conta só.
+  - Risco aceito: um ataque com muitos IPs faz mais palpites (docs/0012 §9). Contra isso
+    vale a senha de ≥ 16 caracteres. Se o alerta se repetir, o reforço é um middleware do
+    Traefik na borda (allowlist, rate limit ou basic auth em `/admin`), sem CAPTCHA nem
+    Redis.
+- **Banco:** a migration `20261217120000_admin_email_password_auth` só faz `DROP NOT NULL` em
+  `AdminSession.totpStep`. A coluna não foi removida para a imagem anterior seguir
+  funcionando durante o deploy e num rollback (ela ainda grava o campo). Pode sair numa
+  etapa futura. Nenhuma tabela de cartinhas, pedidos ou pagamentos muda.
+- **Dependência removida:** `otpauth`. O `qrcode` fica: o Pix o usa.

@@ -1,25 +1,21 @@
 /**
  * Gera as credenciais do painel administrativo, LOCALMENTE (docs/0012).
  *
- *   pnpm admin:credentials                  # senha + segredo TOTP
- *   pnpm admin:credentials --password-only  # troca só a senha
- *   pnpm admin:credentials --totp-only      # troca só o autenticador
+ *   pnpm admin:credentials                      # e-mail + senha
+ *   pnpm admin:credentials --password-only      # troca só a senha
+ *   pnpm admin:credentials --email voce@exemplo.com
  *
- * - A senha é digitada sem eco, duas vezes, e nunca é gravada: sai só o hash
- *   scrypt, para `ADMIN_PASSWORD_HASH`. Mínimo de 16 caracteres.
- * - O segredo TOTP é sorteado aqui (160 bits) e mostrado como QR Code no
- *   terminal, para o aplicativo autenticador, e como texto, para
- *   `ADMIN_TOTP_SECRET`.
+ * - O e-mail identifica a conta única; sai normalizado (minúsculas).
+ * - A senha é digitada sem eco, duas vezes, e nunca é gravada nem impressa:
+ *   sai só o hash scrypt, para `ADMIN_PASSWORD_HASH`. Mínimo de 16 caracteres.
  * - Nada é escrito em arquivo, enviado pela rede ou registrado em log: as
  *   linhas saem só neste terminal. Não as cole em chat, issue ou commit.
  *
- * Sem terminal interativo (CI, pipe), use `--password-stdin` e envie a senha
- * pela entrada padrão.
+ * Sem terminal interativo (CI, pipe), use `--email` e `--password-stdin`.
  *
  * Imports relativos de propósito (sem `@/`): roda com `tsx`, fora do Next.
  */
 import { parseArgs } from "node:util";
-import QRCode from "qrcode";
 import {
   MAX_ADMIN_PASSWORD_LENGTH,
   MIN_ADMIN_PASSWORD_LENGTH,
@@ -27,16 +23,18 @@ import {
   parseAdminPasswordHash,
   verifyAdminPassword,
 } from "../src/server/admin/password";
-import { buildOtpAuthUri, generateTotpSecret, matchTotpStep, parseTotpSecret } from "../src/server/admin/totp";
 
 const { values } = parseArgs({
   options: {
+    email: { type: "string" },
     "password-only": { type: "boolean", default: false },
-    "totp-only": { type: "boolean", default: false },
     "password-stdin": { type: "boolean", default: false },
     help: { type: "boolean", short: "h", default: false },
   },
 });
+
+/** Mesmo critério de `normalizeAdminEmail` (src/server/admin/config.ts). */
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Instruções vão para stderr; as linhas de ambiente, para stdout. */
 const info = (line = "") => process.stderr.write(`${line}\n`);
@@ -79,8 +77,9 @@ function promptHidden(question: string): Promise<string> {
   });
 }
 
-/** Linha visível (para o código de confirmação do autenticador). */
+/** Linha visível (para o e-mail). */
 async function promptVisible(question: string): Promise<string> {
+  if (!process.stdin.isTTY) fail("Sem terminal interativo: use --email.");
   const { createInterface } = await import("node:readline/promises");
   const rl = createInterface({ input: process.stdin, output: process.stderr });
   try {
@@ -94,6 +93,12 @@ async function readStdin(): Promise<string> {
   const chunks: Buffer[] = [];
   for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
   return Buffer.concat(chunks).toString("utf8").replace(/\r?\n$/, "");
+}
+
+async function askEmail(): Promise<string> {
+  const email = (values.email ?? (await promptVisible("E-mail da conta administrativa: "))).trim().toLowerCase();
+  if (email.length > 254 || !EMAIL_RE.test(email)) fail("E-mail inválido.");
+  return email;
 }
 
 async function askPassword(): Promise<string> {
@@ -111,47 +116,25 @@ async function askPassword(): Promise<string> {
 
 async function main() {
   if (values.help) {
-    info("Uso: pnpm admin:credentials [--password-only | --totp-only] [--password-stdin]");
+    info("Uso: pnpm admin:credentials [--email <e-mail>] [--password-only] [--password-stdin]");
     return;
   }
-  if (values["password-only"] && values["totp-only"]) fail("Use só uma de --password-only e --totp-only.");
-  const wantPassword = !values["totp-only"];
-  const wantTotp = !values["password-only"];
   const lines: string[] = [];
 
-  if (wantPassword) {
-    const password = await askPassword();
-    info("Calculando o hash (scrypt)…");
-    const hash = await hashAdminPassword(password);
-    const parsed = parseAdminPasswordHash(hash);
-    if (!parsed || !(await verifyAdminPassword(password, parsed))) fail("Falha ao conferir o hash gerado.");
-    lines.push(`ADMIN_PASSWORD_HASH=${hash}`);
-  }
+  if (!values["password-only"]) lines.push(`ADMIN_LOGIN_EMAIL=${await askEmail()}`);
 
-  if (wantTotp) {
-    const base32 = generateTotpSecret();
-    const secret = parseTotpSecret(base32)!;
-    const uri = buildOtpAuthUri(secret);
-    info("\nEscaneie no aplicativo autenticador (Google Authenticator, 1Password, Aegis…):\n");
-    info(await QRCode.toString(uri, { type: "terminal", small: true, errorCorrectionLevel: "M" }));
-    info(`Sem câmera? Cadastre manualmente — conta "Antero Cartas (admin)", tipo por tempo, chave:\n  ${base32}\n`);
+  const password = await askPassword();
+  info("Calculando o hash (scrypt)…");
+  const hash = await hashAdminPassword(password);
+  const parsed = parseAdminPasswordHash(hash);
+  if (!parsed || !(await verifyAdminPassword(password, parsed))) fail("Falha ao conferir o hash gerado.");
+  lines.push(`ADMIN_PASSWORD_HASH=${hash}`);
 
-    if (process.stdin.isTTY) {
-      const code = await promptVisible("Digite o código que o aplicativo mostra agora (Enter para pular): ");
-      if (code) {
-        if (matchTotpStep(secret, code.replace(/\s+/g, ""), Date.now()) === null) {
-          fail("Código não confere. Confira o relógio do celular e rode o comando de novo.");
-        }
-        info("✓ Autenticador configurado corretamente.");
-      }
-    }
-    lines.push(`ADMIN_TOTP_SECRET=${base32}`);
-  }
-
-  info("\nCopie as linhas abaixo para o ambiente do servidor (.env.local ou painel da hospedagem).");
-  info("Não as cole em chat, issue, commit ou log. Fechar este terminal as descarta.\n");
+  info("\nCopie as linhas abaixo para o ambiente do servidor (.env.local ou Coolify, só runtime).");
+  info("A senha não aparece aqui nem fica gravada: guarde-a no seu gerenciador de senhas.");
+  info("Não cole estas linhas em chat, issue, commit ou log.\n");
   process.stdout.write(`${lines.join("\n")}\n`);
-  info("\nAo trocar qualquer uma delas no servidor, todas as sessões administrativas abertas se encerram.");
+  info("\nAo trocar o e-mail ou a senha no servidor, todas as sessões administrativas abertas se encerram.");
 }
 
 main().catch((err) => {

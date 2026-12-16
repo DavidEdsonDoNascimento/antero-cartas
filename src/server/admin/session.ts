@@ -90,14 +90,13 @@ export function readSessionTokenFromHeader(cookieHeader: string | null, secure: 
 
 export async function createAdminSession(
   db: Db,
-  input: { totpStep: number; credentialTag: string; now: Date },
+  input: { credentialTag: string; now: Date },
 ): Promise<{ token: string; id: string; expiresAt: Date }> {
   const token = generateSessionToken();
   const expiresAt = new Date(input.now.getTime() + SESSION_ABSOLUTE_MS);
   const session = await db.adminSession.create({
     data: {
       tokenHash: hashSessionToken(token),
-      totpStep: input.totpStep,
       credentialTag: input.credentialTag,
       createdAt: input.now,
       lastSeenAt: input.now,

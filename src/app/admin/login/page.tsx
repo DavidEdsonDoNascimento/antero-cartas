@@ -32,7 +32,7 @@ export default async function AdminLoginPage() {
     <section className="mx-auto max-w-sm rounded-2xl border border-rosa/30 bg-white p-6 shadow-sm sm:p-8">
       <h1 className="font-serif text-2xl text-vinho">Entrar no painel</h1>
       <p className="mt-2 text-sm text-grafite/65">
-        Use a senha administrativa e o código do aplicativo autenticador.
+        Use o e-mail e a senha da conta administrativa.
       </p>
       <AdminLoginForm />
     </section>

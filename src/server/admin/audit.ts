@@ -3,8 +3,8 @@ import type { Prisma } from "@/generated/prisma/client";
 
 /**
  * Trilha de auditoria do painel. Registra o QUE aconteceu, nunca os valores
- * secretos envolvidos: sem senha, código TOTP, token de sessão, IP em claro
- * ou conteúdo de cartinha. `metadata` aceita só valores simples.
+ * secretos envolvidos: sem senha, e-mail digitado, token de sessão, IP em
+ * claro ou conteúdo de cartinha. `metadata` aceita só valores simples.
  */
 
 export type AdminAuditAction =
@@ -14,11 +14,8 @@ export type AdminAuditAction =
   | "logout"
   | "sessions_revoked";
 
-export type LoginFailureReason =
-  | "invalid_password"
-  | "invalid_totp"
-  | "invalid_password_and_totp"
-  | "totp_reused";
+/** Motivos atuais. Registros antigos (etapa 1) podem ter `invalid_totp` e afins. */
+export type LoginFailureReason = "invalid_email" | "invalid_password" | "invalid_email_and_password";
 
 type Db = typeof prisma | Prisma.TransactionClient;
 

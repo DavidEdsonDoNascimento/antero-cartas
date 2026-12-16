@@ -263,12 +263,13 @@ model AdminSession {
   id            String    @id @default(cuid())
   /// SHA-256 (hex) do token do cookie. O token em si nunca é gravado.
   tokenHash     String    @unique
-  /// Passo TOTP (janela de 30 s desde a época Unix) consumido por este login.
-  /// Único: o mesmo código nunca abre duas sessões, nem em logins
-  /// simultâneos. Um login novo também exige passo maior que o último usado.
-  totpStep      Int       @unique
-  /// Impressão das credenciais vigentes no login. Trocar a senha ou o
-  /// segredo TOTP no ambiente invalida todas as sessões abertas.
+  /// LEGADO da etapa 1 (senha + TOTP, D77): passo TOTP consumido pelo login.
+  /// Desde o login por e-mail e senha (D78) não é mais escrito. Ficou opcional
+  /// em vez de ser removido para a imagem anterior continuar funcionando
+  /// durante o deploy e num rollback; pode sair numa migration futura.
+  totpStep      Int?      @unique
+  /// Impressão das credenciais vigentes no login (com a versão do esquema).
+  /// Trocar o e-mail ou a senha no ambiente invalida todas as sessões abertas.
   credentialTag String
   createdAt     DateTime  @default(now())
   /// Última atividade, para a expiração por inatividade.
@@ -276,13 +277,13 @@ model AdminSession {
   /// Expiração absoluta, independente de atividade.
   expiresAt     DateTime
   revokedAt     DateTime?
-  /// "logout" | "revoke_all"
+  /// "logout" | "revoke_all" | "manual"
   revokedReason String?
 }
 
 /// Trilha de auditoria do painel. Também é a fonte do limite de tentativas
 /// de login (persistente, ao contrário do rate limit em memória). Nunca
-/// guarda senha, código TOTP, token de sessão nem conteúdo de cartinha.
+/// guarda senha, e-mail digitado, token de sessão nem conteúdo de cartinha.
 model AdminAuditLog {
   id         String   @id @default(cuid())
   createdAt  DateTime @default(now())
@@ -295,7 +296,7 @@ model AdminAuditLog {
   clientKey  String?
   targetType String?
   targetId   String?
-  /// Detalhes não sensíveis (ex.: `{ "reason": "invalid_totp" }`).
+  /// Detalhes não sensíveis (ex.: `{ "reason": "invalid_password" }`).
   metadata   Json?
 
   @@index([action, createdAt])

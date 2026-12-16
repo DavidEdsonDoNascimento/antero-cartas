@@ -1,70 +1,107 @@
-import { createHash, createHmac, hkdfSync } from "node:crypto";
-import type { Secret } from "otpauth";
+import { createHash, createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
 import { getAppEnv } from "@/lib/appEnv";
 import { parseAdminPasswordHash, type ParsedPasswordHash } from "@/server/admin/password";
-import { parseTotpSecret } from "@/server/admin/totp";
 
 /**
  * Configuração da conta administrativa única, lida do ambiente do SERVIDOR a
  * cada uso (nunca `NEXT_PUBLIC_*`, nunca argumento de build):
  *
- * - `ADMIN_PASSWORD_HASH` — hash scrypt da senha (`pnpm admin:credentials`);
- * - `ADMIN_TOTP_SECRET`   — segredo base32 do aplicativo autenticador.
+ * - `ADMIN_LOGIN_EMAIL`   — e-mail que identifica a conta (comparado sem
+ *   diferenciar maiúsculas);
+ * - `ADMIN_PASSWORD_HASH` — hash scrypt da senha (`pnpm admin:credentials`).
  *
  * Falha fechada: qualquer uma ausente ou inválida desliga o painel inteiro
  * (login recusado, toda sessão existente deixa de valer). O site público não
  * depende disto e continua no ar.
  */
 export interface AdminConfig {
+  /** E-mail normalizado (minúsculas, sem espaços nas pontas). */
+  email: string;
   passwordHash: ParsedPasswordHash;
-  totpSecret: Secret;
   /**
-   * Impressão das credenciais vigentes. Gravada em cada sessão: trocar a
-   * senha ou o segredo TOTP invalida todas as sessões abertas, sem script.
+   * Impressão das credenciais vigentes. Gravada em cada sessão: trocar o
+   * e-mail ou a senha invalida todas as sessões abertas, sem script.
    */
   credentialTag: string;
-  /** Chave HMAC do `clientKey` da auditoria, derivada do segredo TOTP (HKDF). */
+  /** Chave HMAC do `clientKey` da auditoria, derivada do hash da senha (HKDF). */
   clientKeySecret: Buffer;
 }
 
+/**
+ * Versão do esquema de credenciais, parte da impressão gravada nas sessões.
+ * v1 = senha + TOTP (etapa 1, já em produção); v2 = e-mail + senha. Como a
+ * impressão muda de formato, toda sessão aberta no esquema anterior deixa de
+ * valer no primeiro acesso depois do deploy — sem migration nem script.
+ */
+const CREDENTIAL_SCHEME = "antero-admin-credentials:v2";
+
+/** Formato mínimo; a conta é uma só, então basta impedir valor claramente errado. */
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAX_EMAIL_LENGTH = 254;
+
+export function normalizeAdminEmail(raw: string | undefined): string | null {
+  const value = raw?.trim().toLowerCase();
+  if (!value || value.length > MAX_EMAIL_LENGTH || !EMAIL_RE.test(value)) return null;
+  return value;
+}
+
 let warnedInvalid = false;
+let warnedLegacyTotp = false;
 
 export function getAdminConfig(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): AdminConfig | null {
+  const rawEmail = env.ADMIN_LOGIN_EMAIL?.trim();
   const rawHash = env.ADMIN_PASSWORD_HASH?.trim();
-  const rawSecret = env.ADMIN_TOTP_SECRET?.trim();
-  if (!rawHash && !rawSecret) return null;
 
+  if (env.ADMIN_TOTP_SECRET?.trim() && !warnedLegacyTotp) {
+    warnedLegacyTotp = true;
+    console.warn("[admin] ADMIN_TOTP_SECRET não é mais usada (login por e-mail e senha). Pode ser removida.");
+  }
+
+  if (!rawEmail && !rawHash) return null;
+
+  const email = normalizeAdminEmail(rawEmail);
   const passwordHash = parseAdminPasswordHash(rawHash);
-  const totpSecret = parseTotpSecret(rawSecret);
-  if (!passwordHash || !totpSecret) {
+  if (!email || !passwordHash) {
     // Configuração pela metade ou malformada: avisa uma vez, sem citar valor.
     if (!warnedInvalid) {
       warnedInvalid = true;
       console.warn(
-        "[admin] ADMIN_PASSWORD_HASH/ADMIN_TOTP_SECRET ausente ou inválida — painel administrativo desligado.",
+        "[admin] ADMIN_LOGIN_EMAIL/ADMIN_PASSWORD_HASH ausente ou inválida — painel administrativo desligado.",
       );
     }
     return null;
   }
 
   const credentialTag = createHash("sha256")
-    .update("antero-admin-credentials:v1\0")
-    .update(rawHash!)
+    .update(`${CREDENTIAL_SCHEME}\0`)
+    .update(email)
     .update("\0")
-    .update(totpSecret.base32)
+    .update(rawHash!)
     .digest("hex")
     .slice(0, 32);
+  // Chave HMAC do clientKey: HKDF do hash armazenado (sal + derivada), que
+  // é segredo de runtime; o rótulo próprio a separa de qualquer outro uso.
   const clientKeySecret = Buffer.from(
-    hkdfSync("sha256", Buffer.from(totpSecret.bytes), "antero-admin", "client-key:v1", 32),
+    hkdfSync("sha256", Buffer.concat([passwordHash.salt, passwordHash.hash]), "antero-admin", "client-key:v2", 32),
   );
 
-  return { passwordHash, totpSecret, credentialTag, clientKeySecret };
+  return { email, passwordHash, credentialTag, clientKeySecret };
 }
 
 export function isAdminConfigured(): boolean {
   return getAdminConfig() !== null;
+}
+
+/**
+ * Compara o e-mail digitado com o configurado em tempo constante (sobre o
+ * SHA-256 dos dois), para o tempo de resposta não indicar se o e-mail existe.
+ */
+export function adminEmailMatches(config: AdminConfig, typed: string): boolean {
+  const a = createHash("sha256").update(typed.trim().toLowerCase()).digest();
+  const b = createHash("sha256").update(config.email).digest();
+  return timingSafeEqual(a, b);
 }
 
 /**
