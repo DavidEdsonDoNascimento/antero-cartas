@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
 import {
   DEFAULT_PRESENTATION,
@@ -13,6 +14,9 @@ import {
 } from "./presets";
 import { themes } from "@/content/themes";
 import { contrastHex, WCAG_AA } from "@/lib/contrast";
+
+/** Os cinco estilos publicados até a 2.0: cartas pagas guardam estes ids. */
+const PUBLISHED = ["papel-luz", "romantico", "noturno", "floral", "delicado"] as const;
 
 describe("registro de estilos", () => {
   it("ids são exatamente os publicados (cartas pagas guardam estes ids: nunca renomeie)", () => {
@@ -42,6 +46,15 @@ describe("registro de estilos", () => {
   it("estilos são visualmente distintos: nenhuma cena, papel ou envelope repetido", () => {
     const sig = (p: (typeof presets)[number]) => [p.scene.base, p.letter.cardBg, p.envelope.paper[0]].join();
     expect(new Set(presets.map(sig)).size).toBe(presets.length);
+  });
+
+  it("os cinco estilos publicados têm exatamente os tokens de antes (fixture gravada na master)", () => {
+    const before = JSON.parse(
+      readFileSync("src/content/presentation/__fixtures__/published-presets.json", "utf8"),
+    ) as unknown[];
+    expect(JSON.parse(JSON.stringify(presets.filter((p) => (PUBLISHED as readonly string[]).includes(p.id))))).toEqual(
+      before,
+    );
   });
 });
 

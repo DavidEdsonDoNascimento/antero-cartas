@@ -8,6 +8,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, it, expect } from "vitest";
+import { PRESENTATION_IDS } from "@/content/presentation/presets";
 
 const raw = readFileSync(fileURLToPath(new URL("./presentation.css", import.meta.url)), "utf8");
 const css = raw.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -152,3 +153,65 @@ describe("abertura pelo envelope (v2.1)", () => {
     expect(css).toMatch(/\.ps-closed\[data-opening\] \.ps-hint,\s*\.ps-closed\[data-opening\] \.ps-music-tag\s*\{\s*opacity:\s*0/);
   });
 });
+
+/**
+ * Temas não vazam uns nos outros (D81). Toda regra específica de um estilo usa
+ * `[data-style="<id>"]` com um id registrado, e só um por seletor; nada de
+ * `[data-style]` solto, de prefixo/sufixo (`^=`, `*=`…) nem de `:not(...)`, que
+ * fariam a regra de um tema alcançar os outros.
+ */
+describe("escopo por estilo", () => {
+  const selectors = [...rest.matchAll(/([^{}]+)\{/g)]
+    .map((m) => m[1].trim())
+    .filter((s) => s && !s.startsWith("@"))
+    .flatMap(splitSelectorList);
+  const byStyle = selectors.filter((s) => s.includes("data-style"));
+
+  it("há regras por estilo para testar", () => {
+    expect(byStyle.length).toBeGreaterThan(50);
+  });
+
+  it("data-style só aparece como igualdade exata com um id registrado", () => {
+    const bad: string[] = [];
+    for (const s of byStyle) {
+      const all = [...s.matchAll(/\[data-style([^\]]*)\]/g)];
+      for (const [, rest] of all) {
+        const m = rest.match(/^="([a-z0-9-]+)"$/);
+        if (!m || !(PRESENTATION_IDS as readonly string[]).includes(m[1])) bad.push(s);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it("cada seletor fala de um estilo só e nunca por exclusão", () => {
+    for (const s of byStyle) {
+      const ids = new Set([...s.matchAll(/\[data-style="([^"]+)"\]/g)].map((m) => m[1]));
+      expect(ids.size, s).toBe(1);
+      expect(s, s).not.toMatch(/:not\([^)]*data-style/);
+    }
+  });
+
+  it("as regras dos cinco estilos publicados são exatamente as de antes da fundação", () => {
+    const fixture = readFileSync(
+      fileURLToPath(new URL("./__fixtures__/published-style-rules.css", import.meta.url)),
+      "utf8",
+    );
+    expect(publishedStyleRules(rest)).toBe(fixture);
+  });
+});
+
+const PUBLISHED_STYLES = ["papel-luz", "romantico", "noturno", "floral", "delicado"];
+
+/**
+ * Regras (seletor + declarações, espaços normalizados) que citam um dos cinco
+ * estilos publicados, na ordem do arquivo. Fixture gravada com o CSS da master.
+ */
+function publishedStyleRules(source: string): string {
+  const norm = (t: string) => t.replace(/\s+/g, " ").trim();
+  return (
+    [...source.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter((m) => PUBLISHED_STYLES.some((id) => m[1].includes(`[data-style="${id}"]`)))
+      .map((m) => `${norm(m[1])} { ${norm(m[2])} }`)
+      .join("\n") + "\n"
+  );
+}
