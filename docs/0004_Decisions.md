@@ -934,3 +934,22 @@ Guia: `docs/0013_Planos_e_Precos.md`.
   descartado: preço como prop de `/criar` dinâmica, menos fresco que buscar ao abrir o passo.
 - **Testes:** os que mudam o preço global rodam no projeto `isolated-db` do vitest, depois dos
   demais e em série, para não afetar os testes que contam com o preço padrão.
+
+## D80 — Gestão de cartinhas no painel começa só leitura
+Guia: `docs/0014_Gestao_de_Cartinhas.md`.
+
+- **Por quê:** atender clientes (corrigir texto, trocar foto ou música) exige primeiro achar a
+  cartinha e entender o estado dela. Separar leitura de escrita reduz o risco de cada revisão.
+- **Listagem:** paginação no banco (20 por página), busca por trecho e por identificador exato,
+  URL colada interpretada no servidor. Sem a mensagem na lista. Descartado: busca no cliente
+  sobre a lista inteira.
+- **Situação:** expiração e acesso suspenso são calculados com as mesmas funções da rota pública
+  (`isExpired`, `reversedStatusFrom`), nunca gravados. O status persistido aparece como está.
+- **Prévia:** dentro da página protegida, com `LetterPreview`/`CardPreview` em modo prévia e a
+  cartinha sem identificadores (`previewCartFrom`). Descartado: rota de prévia com token, que
+  criaria um segundo caminho para ler cartinha não publicada.
+- **Histórico:** só fatos gravados, marcados como registrados, inferidos ou previstos. O que o
+  sistema não guarda é dito na tela. Nenhuma migration nesta etapa.
+- **Edições futuras:** rotas próprias do painel, núcleo de mutação extraído do `cartService` sem
+  a autorização por token, elegibilidade inicial só para publicadas com acesso ativo, versão por
+  `updatedAt` e auditoria sem conteúdo (docs/0014, seções 6 a 10).
