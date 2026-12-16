@@ -24,12 +24,27 @@ import type { ThemeId } from "@/lib/types";
  * - `legacyTheme` é o tema antigo mais próximo. O editor grava os dois: se a
  *   aplicação voltar a uma versão sem estilos, a carta abre no renderizador
  *   legado com uma aparência parecida, em vez de cair no tema padrão.
+ * - **Ids novos entram SEMPRE no fim** de `PRESENTATION_IDS` (e de `EFFECT_IDS`).
+ *   A ordem do seletor é outra lista (`PICKER_ORDER`).
+ * - Um estilo novo sobe primeiro com `ready: false` (o servidor recusa gravá-lo,
+ *   o editor não o mostra) e só vira `ready: true` no PR que o desenha inteiro.
+ *   Assim, um rollback para a versão anterior já conhece o id. Ver
+ *   `docs/0015_Temas_Comemorativos.md`.
  */
 
-export const PRESENTATION_IDS = ["papel-luz", "romantico", "noturno", "floral", "delicado"] as const;
+export const PRESENTATION_IDS = [
+  "papel-luz",
+  "romantico",
+  "noturno",
+  "floral",
+  "delicado",
+  // Temas comemorativos (D81). Registrados antes de existirem visualmente.
+  "natal-laco",
+  "ano-novo-amanhecer",
+] as const;
 export type PresentationId = (typeof PRESENTATION_IDS)[number];
 
-export const EFFECT_IDS = ["none", "petalas", "borboletas", "brilho"] as const;
+export const EFFECT_IDS = ["none", "petalas", "borboletas", "brilho", "estrelas", "neve", "confete"] as const;
 export type EffectId = (typeof EFFECT_IDS)[number];
 
 export const DEFAULT_PRESENTATION: PresentationId = "papel-luz";
@@ -39,7 +54,39 @@ export const EFFECT_LABELS: Record<EffectId, string> = {
   petalas: "Pétalas",
   borboletas: "Borboletas",
   brilho: "Brilho",
+  estrelas: "Estrelas de papel",
+  neve: "Neve de papel",
+  confete: "Confete de papel",
 };
+
+/**
+ * Duração da abertura (do toque até a carta aberta) quando o estilo não declara
+ * a sua. É o tempo do CSS atual (`ps-letter-rise` termina em ≈1,85 s).
+ */
+export const DEFAULT_OPENING_MS = 1900;
+
+/** Teto para `opening.ms`: abertura longa vira espera. */
+export const MAX_OPENING_MS = 2600;
+
+/** Agrupamentos do seletor. Só aparecem em estilos prontos. */
+export const PRESET_GROUP_LABELS = {
+  "fim-de-ano": "Fim de ano",
+} as const;
+export type PresetGroup = keyof typeof PRESET_GROUP_LABELS;
+
+/**
+ * Ordem de exibição no seletor do editor, separada dos ids gravados. Contém
+ * todos os ids; `selectablePresets` filtra os que estão prontos.
+ */
+export const PICKER_ORDER: readonly PresentationId[] = [
+  "papel-luz",
+  "natal-laco",
+  "ano-novo-amanhecer",
+  "romantico",
+  "noturno",
+  "floral",
+  "delicado",
+];
 
 /** Cores do envelope desenhado em `components/presentation/Envelope`. */
 export interface EnvelopePalette {
@@ -54,6 +101,10 @@ export interface EnvelopePalette {
   /** Lacre: três tons (luz, meio, sombra) e o relevo. */
   seal: [string, string, string];
   sealMark: string;
+  /** Sombra interna do forro e da aba. Opcional: sem ela, o vinho escuro de sempre (`#1c0710`). */
+  shade?: string;
+  /** Cor do "Para Ana" escrito no envelope. Opcional: sem ela, `#5a1e33` (CSS). */
+  labelInk?: string;
 }
 
 /** Cores da cena: o que precisa de contraste vem daqui, nunca da arte. */
@@ -84,7 +135,15 @@ export interface PresentationPreset {
   letter: LetterTheme;
   envelope: EnvelopePalette;
   scene: SceneTokens;
+  /**
+   * Efeitos de partículas. "Sem efeito" (`none`) desliga só as partículas,
+   * nunca a animação característica do estilo (fita, amanhecer…).
+   */
   effects: { default: EffectId; allowed: readonly EffectId[] };
+  /** Abertura com tempo próprio (ms, até `MAX_OPENING_MS`). Sem isso, `DEFAULT_OPENING_MS`. */
+  opening?: { ms: number };
+  /** Agrupamento no seletor (selo discreto sobre a miniatura). */
+  group?: PresetGroup;
 }
 
 /** Folha da carta v2: mesmo contrato de cores de `ThemeConfig`. */
@@ -338,12 +397,137 @@ export const presets: readonly PresentationPreset[] = [
     },
     effects: { default: "brilho", allowed: ["none", "brilho", "petalas"] },
   },
+  /*
+   * Temas comemorativos: só a FUNDAÇÃO (PR 1). Cores provisórias (válidas no
+   * teste de contraste), sem cena, enfeite ou efeito próprios ainda. Com
+   * `ready: false` nada disto chega ao cliente: o editor não oferece e o
+   * servidor recusa gravar. O efeito padrão provisório é o "Brilho", que já
+   * existe; o definitivo sai do PR visual de cada tema.
+   */
+  {
+    id: "natal-laco",
+    label: "Natal",
+    description: "Um presente embrulhado com fita, para abrir com carinho",
+    ready: false,
+    group: "fim-de-ano",
+    legacyTheme: "celebracao",
+    letter: {
+      id: "natal-laco-v1",
+      label: "Natal",
+      description: "Papel creme com faixa vermelho-romã",
+      envelopeBg: "#efe6d8",
+      cardBg: "#fffaf2",
+      ink: "#3a2a26",
+      accent: "#9e2b3a",
+      swatch: ["#c9a77c", "#9e2b3a"],
+      onEnvelope: "#6e1d29",
+      onEnvelopeMuted: "#5a4a42",
+      onAccent: "#ffffff",
+      accentOnCard: "#8a2534",
+      inkMuted: "#5f4f48",
+      heading: "serif",
+      paper: "plain",
+      photoFrame: "tape",
+      tilt: -1,
+      cardBorder: "none",
+      cardRadius: "0.4rem",
+      ornament: "✶",
+      divider: "· ✶ ·",
+      seal: "✶",
+    },
+    envelope: {
+      paper: ["#d8bb92", "#b48a5a"],
+      pocket: ["#cfae82", "#a57c4f"],
+      liner: ["#9e2b3a", "#f3e3c8"],
+      stitch: "#7a5a36",
+      seal: ["#c2414f", "#9e2b3a", "#5e1520"],
+      sealMark: "#f6e3cf",
+      shade: "#2a1408",
+      labelInk: "#4a2a16",
+    },
+    scene: {
+      base: "#ece2d2",
+      text: "#3a2a26",
+      textMuted: "#5a4a42",
+      textBackdrop: "#fffaf2",
+      button: "#9e2b3a",
+      onButton: "#ffffff",
+      dark: false,
+    },
+    effects: { default: "brilho", allowed: ["none", "estrelas", "neve", "brilho"] },
+  },
+  {
+    id: "ano-novo-amanhecer",
+    label: "Ano-Novo",
+    description: "A carta que faz o ano amanhecer",
+    ready: false,
+    group: "fim-de-ano",
+    legacyTheme: "elegante",
+    letter: {
+      id: "ano-novo-amanhecer-v1",
+      label: "Ano-Novo",
+      description: "Papel pérola, serifada e um sol discreto",
+      envelopeBg: "#1b1f3b",
+      cardBg: "#fdf9f3",
+      ink: "#2a2433",
+      accent: "#7a3b52",
+      swatch: ["#1b1f3b", "#f6c9a8"],
+      onEnvelope: "#f6eedc",
+      onEnvelopeMuted: "#d9d3e6",
+      onAccent: "#ffffff",
+      accentOnCard: "#8a5a3a",
+      inkMuted: "#5a5266",
+      heading: "serif",
+      paper: "plain",
+      photoFrame: "clean",
+      tilt: 0,
+      cardBorder: "1px solid #e8cfa8",
+      cardRadius: "0.3rem",
+      ornament: "✺",
+      divider: "— ✺ —",
+      seal: "✺",
+    },
+    envelope: {
+      paper: ["#fbf8f3", "#e6dfd6"],
+      pocket: ["#f4efe8", "#dcd3c8"],
+      liner: ["#f2d6c4", "#b9a3c9"],
+      stitch: "#c9a45c",
+      seal: ["#f08a6a", "#c9573e", "#7a2e22"],
+      sealMark: "#fff1e2",
+      shade: "#141833",
+      labelInk: "#2a2433",
+    },
+    scene: {
+      base: "#1b1f3b",
+      text: "#f6eedc",
+      textMuted: "#e2dbea",
+      textBackdrop: "#22274a",
+      button: "#f6c9a8",
+      onButton: "#1b1f3b",
+      dark: true,
+    },
+    effects: { default: "brilho", allowed: ["none", "confete", "brilho"] },
+  },
 ];
 
 const byId = new Map<string, PresentationPreset>(presets.map((p) => [p.id, p]));
 
 export function isPresentationId(value: unknown): value is PresentationId {
   return typeof value === "string" && byId.has(value);
+}
+
+/**
+ * O estilo pode ser ESCOLHIDO agora (editor e servidor): existe e está pronto.
+ * Um id registrado com `ready: false` existe para leitura (cartas já gravadas,
+ * rollback), mas não pode ser selecionado.
+ */
+export function isSelectablePresentation(value: unknown): value is PresentationId {
+  return typeof value === "string" && byId.get(value)?.ready === true;
+}
+
+/** Quanto dura a abertura do estilo, em ms (o padrão quando não declara). */
+export function openingMs(preset: PresentationPreset): number {
+  return preset.opening?.ms ?? DEFAULT_OPENING_MS;
 }
 
 export function isEffectId(value: unknown): value is EffectId {
@@ -355,9 +539,9 @@ export function getPreset(id: string | null | undefined): PresentationPreset {
   return (id && byId.get(id)) || byId.get(DEFAULT_PRESENTATION)!;
 }
 
-/** Estilos que o editor pode oferecer. */
+/** Estilos que o editor pode oferecer, na ordem do seletor (`PICKER_ORDER`). */
 export function selectablePresets(): PresentationPreset[] {
-  return presets.filter((p) => p.ready);
+  return PICKER_ORDER.map((id) => byId.get(id)!).filter((p) => p.ready);
 }
 
 /**

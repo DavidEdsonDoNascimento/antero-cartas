@@ -122,7 +122,12 @@ function Delicado({ uid }: { uid: string }) {
   );
 }
 
-const COMPOSITIONS: Record<PresentationId, (p: { uid: string }) => React.ReactElement> = {
+/**
+ * Composições desenhadas. `Partial`: um estilo registrado antes de ser desenhado
+ * (`ready: false`, ex.: os temas comemorativos na fundação) não tem composição e
+ * cai na do Papel e Luz. O teste de presets exige composição em todo estilo `ready`.
+ */
+const COMPOSITIONS: Partial<Record<PresentationId, (p: { uid: string }) => React.ReactElement>> = {
   "papel-luz": PapelLuz,
   romantico: Romantico,
   noturno: Noturno,
@@ -146,7 +151,7 @@ export function Scene({
   fixed?: boolean;
   className?: string;
 }) {
-  const Composition = COMPOSITIONS[style] ?? COMPOSITIONS["papel-luz"];
+  const Composition = COMPOSITIONS[style] ?? PapelLuz;
   return (
     <div
       className={`ps-scene${fixed ? " ps-scene--fixed" : ""}${className ? ` ${className}` : ""}`}

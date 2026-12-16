@@ -491,3 +491,33 @@ describe("prévia da música: para quando a pessoa sai do painel", () => {
     expect(text()).toContain("1 foto");
   });
 });
+
+describe("Estilo: os cinco publicados, nada em preparação (D81)", () => {
+  const styleGroup = () =>
+    [...container.querySelectorAll("fieldset")].find((f) => f.querySelector("legend")?.textContent === "Estilo")!;
+  const styleButtons = () => [...styleGroup().querySelectorAll("button")];
+
+  it("o seletor mostra só os cinco estilos prontos, na ordem de sempre, sem selo e sem Natal/Ano-Novo", async () => {
+    await openEditor(CART, "/criar?etapa=ver");
+    expect(styleButtons().map((b) => b.textContent)).toEqual([
+      "Papel e Luz",
+      "Romântico",
+      "Romântico Noturno",
+      "Floral",
+      "Delicado",
+    ]);
+    expect(styleGroup().textContent).not.toMatch(/Natal|Ano-Novo|Fim de ano/);
+    expect(container.querySelector('[data-testid="style-group-badge"]')).toBeNull();
+  });
+
+  it("trocar de estilo grava estilo, tema legado e o efeito padrão, e a prévia acompanha", async () => {
+    await openEditor(CART, "/criar?etapa=ver");
+    await click("Romântico Noturno");
+    await tick(2000);
+    expect(lastSaved("presentation")).toBe("noturno");
+    expect(lastSaved("theme")).toBe("elegante");
+    expect(lastSaved("presentationOptions")).toEqual({ v: 1, effect: "brilho" });
+    expect(button("Romântico Noturno", styleGroup()).getAttribute("aria-pressed")).toBe("true");
+    expect(container.querySelector<HTMLElement>('[data-testid="letter-preview"]')?.dataset.style).toBe("noturno");
+  });
+});

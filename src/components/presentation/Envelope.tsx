@@ -9,8 +9,14 @@
  *
  * `children` é o conteúdo da carta que aparece saindo do envelope (a prévia
  * pública põe ali a primeira foto e o trecho; a carta privada, só o papel).
+ *
+ * `dressing` (opcional) é um enfeite POR CIMA do envelope fechado, como a fita
+ * do tema de Natal. Fica depois da aba externa e antes do lacre: acima da aba,
+ * abaixo do lacre, sem mudar nenhum z-index existente nem a área clicável (o
+ * botão é do palco, não do envelope). Sem `dressing`, o HTML é exatamente o de
+ * antes (fixtures em `__fixtures__/`).
  */
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import type { EnvelopePalette } from "@/content/presentation/presets";
 import { SEAL_PATH } from "@/components/paper-light/icons";
 import {
@@ -26,7 +32,7 @@ export function envelopeColors(p: EnvelopePalette): EnvelopeColors {
   return {
     liner: p.liner[0],
     linerMark: p.liner[1],
-    shade: "#1c0710",
+    shade: p.shade ?? "#1c0710",
     flapInEdge: [p.paper[1], p.paper[0]],
     flapOut: p.paper,
     side: p.pocket,
@@ -81,12 +87,15 @@ export function Envelope({
   uid,
   label,
   children,
+  dressing,
 }: {
   palette: EnvelopePalette;
   uid: string;
   /** Escrito à mão na frente do envelope ("Para Ana"). Decorativo. */
   label?: string;
   children?: ReactNode;
+  /** Enfeite sobre o envelope (fita, laço, etiqueta). Decorativo, sem toque. */
+  dressing?: ReactNode;
 }) {
   const colors = envelopeColors(palette);
   const ids = envelopeIds(uid);
@@ -101,10 +110,18 @@ export function Envelope({
       </div>
       <EnvelopePocket className="ps-layer ps-pocket" colors={colors} ids={ids} />
       <div className="ps-sheen" />
-      {label && <p className="ps-env__label">{label}</p>}
+      {label && (
+        <p
+          className="ps-env__label"
+          style={palette.labelInk ? ({ "--ps-env-label": palette.labelInk } as CSSProperties) : undefined}
+        >
+          {label}
+        </p>
+      )}
       <div className="ps-flap-out">
         <EnvelopeFlapOut className="ps-layer" colors={colors} ids={ids} />
       </div>
+      {dressing && <div className="ps-dressing">{dressing}</div>}
       <Seal palette={palette} uid={uid} className="ps-seal" />
     </div>
   );

@@ -154,6 +154,20 @@ describe("abertura pelo envelope (v2.1)", () => {
   });
 });
 
+describe("pontos de extensão do envelope (D81)", () => {
+  it("o enfeite opcional fica no z da aba (6), abaixo do lacre (7) e do botão (8), e nunca recebe toque", () => {
+    const d = rule(".ps-dressing");
+    expect(d).toContain("z-index: 6");
+    expect(d).toContain("pointer-events: none");
+    expect(rule(".ps-seal")).toContain("z-index: 7");
+    expect(rule(".ps-stage__hit")).toMatch(/z-index:\s*8/);
+  });
+
+  it("o rótulo do envelope aceita cor do estilo, com o vinho de sempre como padrão", () => {
+    expect(rule(".ps-env__label")).toContain("color: var(--ps-env-label, #5a1e33)");
+  });
+});
+
 /**
  * Temas não vazam uns nos outros (D81). Toda regra específica de um estilo usa
  * `[data-style="<id>"]` com um id registrado, e só um por seletor; nada de

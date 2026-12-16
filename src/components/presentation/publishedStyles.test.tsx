@@ -7,6 +7,9 @@
  * `envelopeArt.test.tsx`). Se uma mudança INTENCIONAL num estilo publicado for
  * aprovada, regenere a fixture no mesmo commit e explique no PR; se a mudança
  * for grande, o registro manda criar um id novo (cartas pagas guardam o id).
+ *
+ * Também trava os pontos de extensão novos: sem `dressing`, `shade` e
+ * `labelInk`, nada aparece no HTML.
  */
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -15,6 +18,7 @@ import { getPreset, type PresentationId } from "@/content/presentation/presets";
 import { Scene } from "./Scene";
 import { Envelope } from "./Envelope";
 import { EffectsLayer } from "./EffectsLayer";
+import { PublicGiftView } from "@/components/share/PublicGiftView";
 
 const PUBLISHED: PresentationId[] = ["papel-luz", "romantico", "noturno", "floral", "delicado"];
 
@@ -41,5 +45,74 @@ describe.each(PUBLISHED)("estilo publicado %s", (id) => {
   it("cena, envelope e efeitos geram exatamente o HTML gravado antes da fundação", () => {
     const before = readFileSync(`src/components/presentation/__fixtures__/style-${id}.html`, "utf8");
     expect(render(id)).toBe(before);
+  });
+});
+
+describe("pontos de extensão do envelope", () => {
+  const palette = getPreset("papel-luz").envelope;
+  const html = (node: React.ReactElement) => renderToStaticMarkup(node);
+
+  it("sem `dressing`, nenhum elemento de enfeite existe", () => {
+    expect(html(<Envelope palette={palette} uid="e" label="Para Ana" />)).not.toContain("ps-dressing");
+  });
+
+  it("com `dressing`, o enfeite fica depois da aba externa e antes do lacre", () => {
+    const out = html(
+      <Envelope palette={palette} uid="e" label="Para Ana" dressing={<span data-testid="fita" />} />,
+    );
+    const flap = out.indexOf('class="ps-flap-out"');
+    const dressing = out.indexOf('<div class="ps-dressing"><span data-testid="fita"></span></div>');
+    const seal = out.indexOf('class="ps-seal"');
+    expect(flap).toBeGreaterThan(-1);
+    expect(dressing).toBeGreaterThan(flap);
+    expect(seal).toBeGreaterThan(dressing);
+  });
+
+  it("`shade` e `labelInk` opcionais: ausentes, os valores de sempre; presentes, entram no desenho", () => {
+    const plain = html(<Envelope palette={palette} uid="e" label="Para Ana" />);
+    expect(plain).toContain('stop-color="#1c0710"');
+    expect(plain).toContain('<p class="ps-env__label">Para Ana</p>');
+
+    const themed = html(
+      <Envelope palette={{ ...palette, shade: "#141833", labelInk: "#2a2433" }} uid="e" label="Para Ana" />,
+    );
+    expect(themed).toContain('stop-color="#141833"');
+    expect(themed).not.toContain('stop-color="#1c0710"');
+    expect(themed).toContain('<p class="ps-env__label" style="--ps-env-label:#2a2433">Para Ana</p>');
+  });
+});
+
+describe("estilos ainda não desenhados", () => {
+  it.each(["natal-laco", "ano-novo-amanhecer"] as const)(
+    "%s: a cena cai na composição do Papel e Luz e efeitos reservados não desenham nada",
+    (id) => {
+      const scene = renderToStaticMarkup(<Scene style={id} uid="c" fixed />);
+      const papelLuz = renderToStaticMarkup(<Scene style="papel-luz" uid="c" fixed />);
+      expect(scene).toBe(papelLuz.replace('data-style="papel-luz"', `data-style="${id}"`));
+      for (const effect of ["estrelas", "neve", "confete"] as const) {
+        expect(renderToStaticMarkup(<EffectsLayer effect={effect} style={id} uid="fx" play />)).toBe("");
+      }
+    },
+  );
+});
+
+describe("prévia pública /presente/", () => {
+  it.each(PUBLISHED)("%s: a raiz diz o estilo e o estado aberto (envelope com a carta saindo)", (id) => {
+    const preset = getPreset(id);
+    const out = renderToStaticMarkup(
+      <PublicGiftView
+        preview={{
+          style: id,
+          effect: preset.effects.default,
+          content: "generic",
+          recipientFirstName: null,
+          excerpt: null,
+          photo: null,
+          hasMusic: false,
+        }}
+      />,
+    );
+    expect(out).toMatch(new RegExp(`^<div class="ps ps-page"[^>]* data-style="${id}" data-stage="open">`));
+    expect(out).toContain('class="ps-stage ps-stage--peek ps-gift__stage" data-state="open"');
   });
 });

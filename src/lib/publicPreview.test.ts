@@ -196,6 +196,17 @@ describe("buildPublicPreviewDTO", () => {
     expect(buildPublicPreviewDTO({ ...SOURCE, presentation: "inexistente" }).style).toBe("papel-luz");
   });
 
+  it("efeito reservado dos temas comemorativos nunca vaza para um estilo publicado (D81)", () => {
+    for (const effect of ["estrelas", "neve", "confete"]) {
+      const dto = buildPublicPreviewDTO({ ...SOURCE, presentation: "romantico", presentationOptions: { v: 1, effect } });
+      expect(dto.effect).toBe("petalas");
+    }
+  });
+
+  it("tema registrado mantém o próprio id na prévia (o desenho vem no PR do tema)", () => {
+    expect(buildPublicPreviewDTO({ ...SOURCE, presentation: "natal-laco" }).style).toBe("natal-laco");
+  });
+
   it("carta antiga (sem aviso): só cena e envelope, sem foto, trecho, nome ou música", () => {
     const dto = buildPublicPreviewDTO({ ...SOURCE, presentation: null, sharePreviewVersion: null });
     expect(dto).toEqual({

@@ -25,7 +25,8 @@ export function PublicGiftView({ preview }: { preview: PublicPreviewDTO }) {
   const preset = getPreset(preview.style);
   const name = preview.recipientFirstName;
   return (
-    <div className="ps ps-page" style={presetVars(preset)}>
+    // `data-stage="open"`: a prévia mostra o envelope já aberto (estado final do estilo).
+    <div className="ps ps-page" style={presetVars(preset)} data-style={preset.id} data-stage="open">
       <Scene style={preset.id} uid="gift" fixed />
 
       <main className="ps-main ps-main--gift">

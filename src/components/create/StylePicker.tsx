@@ -3,6 +3,7 @@
 import { memo } from "react";
 import {
   EFFECT_LABELS,
+  PRESET_GROUP_LABELS,
   getPreset,
   resolveEffect,
   selectablePresets,
@@ -15,7 +16,9 @@ import { presetVars } from "@/components/presentation/tokens";
 /**
  * Estilo: um toque escolhe a apresentação inteira (cena, envelope, papel, luz,
  * decoração). O único ajuste fino é o efeito, e só entre os que o estilo permite.
- * Só aparecem estilos `ready` (com abertura e prévia implementadas).
+ * Só aparecem estilos `ready` (com abertura e prévia implementadas), na ordem
+ * de `PICKER_ORDER`. Um estilo com `group` (ex.: "Fim de ano") ganha um selo
+ * discreto na miniatura; estilo em preparação nunca aparece, nem como aviso.
  */
 export function StylePicker({
   presentation,
@@ -48,7 +51,7 @@ export function StylePicker({
                 type="button"
                 onClick={() => onSelect(p.id)}
                 aria-pressed={active}
-                aria-label={`${p.label}: ${p.description}`}
+                aria-label={`${p.label}: ${p.description}${p.group ? ` (${PRESET_GROUP_LABELS[p.group]})` : ""}`}
                 className={`w-28 shrink-0 snap-start rounded-2xl p-1.5 text-left transition sm:w-32 ${
                   active ? "bg-vinho/10 ring-2 ring-vinho" : "ring-1 ring-rosa/40 hover:ring-vinho/50"
                 }`}
@@ -92,9 +95,17 @@ export function StylePicker({
 const StyleThumb = memo(function StyleThumb({ id }: { id: PresentationId }) {
   const preset = getPreset(id);
   return (
-    <span className="ps ps-thumb" style={presetVars(preset)} aria-hidden="true">
+    <span className="ps ps-thumb" style={presetVars(preset)} data-style={id} aria-hidden="true">
       <Scene style={id} uid={`th-${id}`} />
       <span className="ps-thumb__paper" />
+      {preset.group && (
+        <span
+          className="absolute left-1.5 top-1.5 z-[2] rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-semibold leading-tight text-vinho shadow-sm"
+          data-testid="style-group-badge"
+        >
+          {PRESET_GROUP_LABELS[preset.group]}
+        </span>
+      )}
     </span>
   );
 });

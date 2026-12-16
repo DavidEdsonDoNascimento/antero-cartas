@@ -16,7 +16,7 @@ import { ApiError } from "@/server/errors";
 import type { DraftUpdateInput } from "@/server/schemas";
 import { clampFraming, type PhotoFraming } from "@/lib/photoFraming";
 import type { Cart, PlanType } from "@/lib/types";
-import { getPreset, isPresentationId } from "@/content/presentation/presets";
+import { getPreset, isPresentationId, isSelectablePresentation } from "@/content/presentation/presets";
 
 const EDITABLE_STATUSES = new Set(["DRAFT", "AWAITING_PAYMENT"]);
 const cartInclude = { media: { orderBy: { position: "asc" as const } } };
@@ -53,6 +53,7 @@ function requireEditable(status: string): void {
 export async function createDraft(
   initial?: DraftUpdateInput,
 ): Promise<{ cart: Cart; editToken: string }> {
+  assertPresentationSelectable(null, initial ?? {});
   const editToken = generateEditToken();
   const data = { editTokenHash: hashEditToken(editToken), ...buildUpdateData(initial ?? {}) };
   const row = await prisma.cart.create({ data, include: cartInclude });
@@ -71,6 +72,7 @@ export async function updateDraft(
 ): Promise<Cart> {
   const row = await loadRowWithToken(cartId, token);
   requireEditable(row.status);
+  assertPresentationSelectable(row, input);
   assertEffectAllowed(row, input);
 
   // Com uma cobrança aberta (AWAITING_PAYMENT) a carta continua editável, mas
@@ -138,6 +140,23 @@ async function explainRefusedWrite(cartId: string, input: DraftUpdateInput): Pro
       "pending_payment_incomplete",
       "Com o pagamento em andamento, a cartinha precisa continuar com a mensagem. Escreva algo antes de sair.",
     );
+  }
+}
+
+/**
+ * Só um estilo PRONTO pode ser escolhido. O Zod aceita qualquer id registrado
+ * (inclusive os de `ready: false`, que existem para leitura e rollback); esta
+ * regra fecha a escolha no servidor, sem depender do editor.
+ *
+ * Reenviar o estilo que a carta JÁ TEM não é escolher: o autosave manda o patch
+ * inteiro a cada gravação, e um rascunho cujo estilo deixasse de estar pronto
+ * não pode parar de salvar o texto por isso.
+ */
+function assertPresentationSelectable(row: DbCartRow | null, input: DraftUpdateInput): void {
+  const next = input.presentation;
+  if (next === undefined || next === row?.presentation) return;
+  if (!isSelectablePresentation(next)) {
+    throw new ApiError("invalid", "Este estilo ainda não está disponível.");
   }
 }
 
