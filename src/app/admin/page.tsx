@@ -1,7 +1,8 @@
 import { requireAdminPage } from "@/server/admin/guard";
 import { resolvePeriod, zonedDay } from "@/server/admin/dashboard/period";
 import { loadDashboardMetrics, loadRecentActivity } from "@/server/admin/dashboard/metrics";
-import { AdminSessionActions } from "@/components/admin/AdminSessionActions";
+import { AdminNav } from "@/components/admin/AdminNav";
+import { AdminPageFooter } from "@/components/admin/AdminPageFooter";
 import { MetricCard } from "@/components/admin/dashboard/MetricCard";
 import { PeriodFilter } from "@/components/admin/dashboard/PeriodFilter";
 import { RevenueChart } from "@/components/admin/dashboard/RevenueChart";
@@ -35,6 +36,7 @@ export default async function AdminHomePage({
 
   return (
     <div className="space-y-8">
+      <AdminNav current="/admin" />
       <header className="space-y-4">
         <div>
           <h1 className="font-serif text-2xl text-vinho sm:text-3xl">Visão geral</h1>
@@ -144,13 +146,7 @@ export default async function AdminHomePage({
         <RecentActivity activity={activity} />
       </section>
 
-      <footer className="text-xs text-grafite/55">
-        <p>
-          Sessão iniciada em {formatDateTime(session.createdAt)} · expira no máximo em{" "}
-          {formatDateTime(session.expiresAt)} (ou após 2 horas sem atividade).
-        </p>
-        <AdminSessionActions />
-      </footer>
+      <AdminPageFooter session={session} />
     </div>
   );
 }

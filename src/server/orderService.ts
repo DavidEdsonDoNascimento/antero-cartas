@@ -2,7 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { prisma } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
 import { ApiError } from "@/server/errors";
-import { getPlan } from "@/config/plans";
+import { formatBRL, getPlan } from "@/config/plans";
+import { getCurrentPlanPrice, type CurrentPlanPrice } from "@/server/pricing/planPrices";
 import { site } from "@/config/site";
 import { buildPublicCartUrl } from "@/lib/publicUrl";
 import { publishCartWithClient } from "@/server/cartService";
@@ -67,9 +68,120 @@ function toSummary(o: {
 // --- Criação de pedido -------------------------------------------------------
 
 /**
+ * Margem depois do vencimento de um Pix antes de o pedido poder receber um
+ * preço novo. O vencimento gravado é o que o Mercado Pago informou; a margem
+ * cobre diferença de relógio e uma confirmação que chegue no limite. Um
+ * pagamento aprovado com o valor antigo depois de o pedido ter mudado de
+ * valor seria recusado pelo webhook (`amount_mismatch`).
+ */
+const PIX_REPRICE_GRACE_MS = 10 * 60_000;
+
+/**
+ * Estado de cobrança de um pedido PENDING, para decidir se ele pode mudar de
+ * valor ou de plano (docs/0013 §5):
+ * - `none`: nenhuma cobrança viva nem possivelmente em voo — nunca houve
+ *   tentativa, a última foi resolvida sem cobrança viva, ou o Pix venceu há
+ *   mais de `PIX_REPRICE_GRACE_MS`. Pode receber o preço vigente.
+ * - `busy`: cartão em andamento, ambíguo ou aguardando o webhook, ou Pix
+ *   sendo criado agora. Não pode mudar de valor nem de plano.
+ * - `live_pix`: Pix gerado e ainda pagável (ou vencido há pouco). Mantém o
+ *   valor original.
+ *
+ * `repriceableWhere` é o espelho em Prisma de `state === "none"` e entra no
+ * `updateMany` que muda o valor, para a decisão ser atômica contra uma
+ * tentativa de pagamento que comece no meio. As duas precisam continuar
+ * equivalentes (mesma regra de `isCardBusy`/`cardBusyWhere`).
+ */
+export type PendingChargeState = "none" | "busy" | "live_pix";
+
+interface ChargeFields {
+  status: string;
+  provider: string;
+  paymentMethod: string;
+  providerPaymentId: string | null;
+  pixClaimedAt: Date | null;
+  pixIdempotencyKey: string | null;
+  pixQrCode: string | null;
+  pixExpiresAt: Date | null;
+  cardClaimedAt: Date | null;
+  cardIdempotencyKey: string | null;
+}
+
+export function pendingChargeState(order: ChargeFields, now: Date): PendingChargeState {
+  const graceCutoff = now.getTime() - PIX_REPRICE_GRACE_MS;
+  const noAttemptInFlight =
+    order.pixClaimedAt === null &&
+    order.pixIdempotencyKey === null &&
+    order.cardClaimedAt === null &&
+    order.cardIdempotencyKey === null;
+  const noLiveCharge =
+    order.providerPaymentId === null ||
+    (order.provider === "mock" && order.paymentMethod === "MOCK") ||
+    (order.paymentMethod === "PIX" && order.pixExpiresAt !== null && order.pixExpiresAt.getTime() <= graceCutoff);
+
+  if (order.status === "PENDING" && noAttemptInFlight && noLiveCharge) return "none";
+
+  const cardBusy =
+    order.cardClaimedAt !== null ||
+    order.cardIdempotencyKey !== null ||
+    (order.paymentMethod === "CARD" && order.providerPaymentId !== null);
+  const pixInFlight = order.pixClaimedAt !== null || order.pixIdempotencyKey !== null;
+  if (order.status !== "PENDING" || cardBusy || pixInFlight) return "busy";
+  return "live_pix";
+}
+
+/** Exportada só para o teste de equivalência com `pendingChargeState`. */
+export function repriceableWhere(now: Date): Prisma.OrderWhereInput {
+  const graceCutoff = new Date(now.getTime() - PIX_REPRICE_GRACE_MS);
+  return {
+    status: "PENDING",
+    pixClaimedAt: null,
+    pixIdempotencyKey: null,
+    cardClaimedAt: null,
+    cardIdempotencyKey: null,
+    OR: [
+      { providerPaymentId: null },
+      { AND: [{ provider: "mock" }, { paymentMethod: "MOCK" }] },
+      { AND: [{ paymentMethod: "PIX" }, { pixExpiresAt: { not: null } }, { pixExpiresAt: { lte: graceCutoff } }] },
+    ],
+  };
+}
+
+/**
+ * Tela desatualizada: o cliente viu um valor diferente do que seria cobrado.
+ * Nada foi gravado; a tela recarrega o preço e o cliente decide.
+ */
+function assertExpectedAmount(input: CreateOrderInput, price: CurrentPlanPrice): void {
+  if (input.expectedAmountCents === undefined || input.expectedAmountCents === price.amountCents) return;
+  throw new ApiError(
+    "price_changed",
+    `O preço do plano ${getPlan(price.planType).name} mudou para ${formatBRL(price.amountCents)}. ` +
+      "Confira o novo valor antes de continuar.",
+  );
+}
+
+/**
  * Cria um pedido para a carta. Idempotente: se já existir um pedido PENDING
  * para esta carta, reaproveita em vez de criar outro (evita duplicidade em
  * duplo clique / atualização da página de checkout).
+ *
+ * Preço (docs/0013 §5): o valor é sempre o preço vigente do servidor no
+ * momento em que o pedido nasce ou é atualizado, e fica retratado em
+ * `Order.amount` — a referência da cobrança e do webhook. Com um PENDING
+ * existente:
+ * - mesmo plano e mesmo valor do preço vigente → reaproveita;
+ * - mesmo plano, valor antigo, sem cobrança viva (`none`) → atualiza para o
+ *   preço vigente (atômico e condicional);
+ * - mesmo plano, valor antigo, com cobrança viva ou em andamento → mantém o
+ *   pedido e o valor original (a tela mostra o valor do pedido);
+ * - outro plano, sem cobrança viva → o mesmo pedido passa para o novo plano
+ *   e o preço vigente dele (nenhum pedido a mais fica pagável);
+ * - outro plano, com cartão ou Pix em andamento (`busy`) → 409;
+ * - outro plano, com Pix gerado (`live_pix`) → pedido novo, como antes.
+ *
+ * `expectedAmountCents` (o valor que a tela mostrou) só detecta tela
+ * desatualizada: se ele diverge do valor que seria cobrado num pedido novo
+ * ou atualizado, a resposta é 409 `price_changed` e nada é gravado.
  */
 export async function createOrder(
   token: string | null,
@@ -109,16 +221,45 @@ export async function createOrder(
     throw new ApiError("conflict", "Complete a cartinha antes de ir para o pagamento.");
   }
 
+  // Preço é sempre calculado no servidor — nunca confiar no navegador.
+  const price = await getCurrentPlanPrice(input.planType);
+  const now = new Date();
+
   const existingPending = await prisma.order.findFirst({
     where: { cartId: cart.id, status: "PENDING" },
     orderBy: { createdAt: "desc" },
   });
-  if (existingPending && existingPending.planType === input.planType) {
-    return toSummary(existingPending);
+
+  if (existingPending) {
+    const state = pendingChargeState(existingPending, now);
+    if (existingPending.planType === input.planType) {
+      if (existingPending.amount === price.amountCents) {
+        assertExpectedAmount(input, price);
+        return toSummary(existingPending);
+      }
+      // Cobrança já emitida (ou em andamento) com o valor antigo: o valor
+      // dela nunca muda. A tela de pagamento mostra `order.amount`.
+      if (state !== "none") return toSummary(existingPending);
+      assertExpectedAmount(input, price);
+      return toSummary(await repricePendingOrder(cart, existingPending, input.planType, price, now));
+    }
+
+    if (state === "busy") {
+      throw new ApiError(
+        "conflict",
+        `Já existe um pagamento em andamento para o plano ${getPlan(existingPending.planType as PlanType).name}. ` +
+          "Aguarde a confirmação antes de trocar de plano.",
+      );
+    }
+    if (state === "none") {
+      assertExpectedAmount(input, price);
+      return toSummary(await repricePendingOrder(cart, existingPending, input.planType, price, now));
+    }
+    // `live_pix`: o Pix do outro plano continua pagável e intocado; segue
+    // para um pedido novo (comportamento anterior à gestão de preços).
   }
 
-  // Preço é sempre calculado no servidor — nunca confiar no navegador.
-  const plan = getPlan(input.planType);
+  assertExpectedAmount(input, price);
   const provider = getPaymentProvider();
 
   const order = await prisma.$transaction(async (tx) => {
@@ -126,17 +267,7 @@ export async function createOrder(
     // exatamente o que fica com a cobrança aberta. Sem isso, um autosave entre a
     // leitura e esta escrita poderia esvaziar a mensagem de um pedido recém-criado
     // (ver `keepsPublishable` em cartService.updateDraft).
-    const { count } = await tx.cart.updateMany({
-      where: {
-        id: cart.id,
-        updatedAt: cart.updatedAt,
-        status: { in: ["DRAFT", "AWAITING_PAYMENT"] },
-      },
-      data: { planType: input.planType, status: "AWAITING_PAYMENT" },
-    });
-    if (count === 0) {
-      throw new ApiError("conflict", "A cartinha mudou enquanto o pedido era criado. Tente de novo.");
-    }
+    await lockCartForCheckout(tx, cart, input.planType);
     const created = await tx.order.create({
       data: {
         cartId: cart.id,
@@ -144,7 +275,8 @@ export async function createOrder(
         customerEmail: input.customerEmail,
         customerPhone: input.customerPhone || null,
         planType: input.planType,
-        amount: plan.priceCents,
+        amount: price.amountCents,
+        planPriceId: price.priceId,
         currency: "BRL",
         paymentMethod: "MOCK",
         provider: provider.name,
@@ -174,6 +306,59 @@ export async function createOrder(
   }
 
   return toSummary(order);
+}
+
+async function lockCartForCheckout(
+  tx: Prisma.TransactionClient,
+  cart: { id: string; updatedAt: Date },
+  planType: PlanType,
+): Promise<void> {
+  const { count } = await tx.cart.updateMany({
+    where: {
+      id: cart.id,
+      updatedAt: cart.updatedAt,
+      status: { in: ["DRAFT", "AWAITING_PAYMENT"] },
+    },
+    data: { planType, status: "AWAITING_PAYMENT" },
+  });
+  if (count === 0) {
+    throw new ApiError("conflict", "A cartinha mudou enquanto o pedido era criado. Tente de novo.");
+  }
+}
+
+/**
+ * Leva um PENDING sem cobrança viva ao preço vigente (e, na troca de plano,
+ * ao novo plano). Condicional no valor/plano lidos e em `repriceableWhere`:
+ * se uma tentativa de Pix ou cartão começou depois da leitura, nada muda e a
+ * pessoa recebe 409 para conferir de novo — o valor de uma cobrança em
+ * andamento nunca é trocado.
+ */
+async function repricePendingOrder(
+  cart: { id: string; updatedAt: Date },
+  pending: { id: string; planType: string; amount: number },
+  planType: PlanType,
+  price: CurrentPlanPrice,
+  now: Date,
+) {
+  return prisma.$transaction(async (tx) => {
+    await lockCartForCheckout(tx, cart, planType);
+    const { count } = await tx.order.updateMany({
+      where: {
+        id: pending.id,
+        planType: pending.planType as PlanType,
+        amount: pending.amount,
+        ...repriceableWhere(now),
+      },
+      data: { planType, amount: price.amountCents, planPriceId: price.priceId },
+    });
+    if (count === 0) {
+      throw new ApiError(
+        "conflict",
+        "Um pagamento deste pedido acabou de ser iniciado. Atualize a página para conferir o valor.",
+      );
+    }
+    return tx.order.findUniqueOrThrow({ where: { id: pending.id } });
+  });
 }
 
 // --- Tentativas de pagamento real (Pix / cartão) -----------------------------
@@ -490,7 +675,7 @@ export interface PixAttemptResult {
 }
 
 type PixClaim =
-  | { kind: "claimed"; idempotencyKey: string }
+  | { kind: "claimed"; idempotencyKey: string; amount: number }
   | { kind: "reuse"; result: PixAttemptResult };
 
 /** Pix já registrado no pedido, pronto para ser reaproveitado como está. */
@@ -596,6 +781,10 @@ async function claimOrReusePixAttempt(orderId: string): Promise<PixClaim> {
         id: orderId,
         status: { in: [...RETRYABLE_STATUSES] },
         pixIdempotencyKey: before.pixIdempotencyKey,
+        // O Pix é criado com o valor lido aqui: se o pedido mudou de preço
+        // entre a leitura e a reserva (docs/0013), a reserva não pega e a
+        // próxima volta relê o valor certo.
+        amount: before.amount,
         // Exclusão mútua com o cartão: nenhuma reivindicação de Pix pode
         // vencer enquanto o cartão estiver ocupado (mesma condição de
         // `isCardBusy`, reavaliada de verdade após o lock da linha liberar).
@@ -633,7 +822,7 @@ async function claimOrReusePixAttempt(orderId: string): Promise<PixClaim> {
         pixExpiresAt: null,
       },
     });
-    if (claimed.count > 0) return { kind: "claimed", idempotencyKey };
+    if (claimed.count > 0) return { kind: "claimed", idempotencyKey, amount: before.amount };
   }
 
   // Reserva de outra chamada ainda viva e nenhum Pix para reaproveitar: ela
@@ -670,7 +859,8 @@ export async function createPixPaymentAttempt(
   try {
     const result = await provider.createPayment({
       orderId: order.id,
-      amount: order.amount,
+      // Valor amarrado à reserva (não à leitura de `loadRetryableOrder`).
+      amount: claim.amount,
       currency: order.currency,
       method: "PIX",
       payer: {
@@ -742,7 +932,11 @@ function cardTokenFingerprint(cardToken: string): string {
  * - já existe um Pix ocupado (`isPixBusy`) — exclusão mútua entre os dois
  *   métodos, task 013 seção 8.
  */
-async function claimCardAttempt(orderId: string, cardToken: string): Promise<string> {
+async function claimCardAttempt(
+  orderId: string,
+  cardToken: string,
+  expectedAmountCents?: number,
+): Promise<{ idempotencyKey: string; amount: number }> {
   const fingerprint = cardTokenFingerprint(cardToken);
   const emAndamento = new ApiError(
     "conflict",
@@ -769,6 +963,15 @@ async function claimCardAttempt(orderId: string, cardToken: string): Promise<str
       throw new ApiError(
         "conflict",
         "Já existe um Pix pendente para este pedido. Pague o Pix ou aguarde vencer antes de tentar com cartão.",
+      );
+    }
+
+    // O formulário do cartão mostrou outro valor (o pedido mudou de preço em
+    // outra aba, docs/0013): nunca cobrar um valor diferente do exibido.
+    if (expectedAmountCents !== undefined && expectedAmountCents !== before.amount) {
+      throw new ApiError(
+        "price_changed",
+        `O valor deste pedido foi atualizado para ${formatBRL(before.amount)}. Confira antes de pagar.`,
       );
     }
 
@@ -823,6 +1026,8 @@ async function claimCardAttempt(orderId: string, cardToken: string): Promise<str
         status: { in: [...RETRYABLE_STATUSES] },
         providerPaymentId: before.providerPaymentId,
         cardIdempotencyKey: before.cardIdempotencyKey,
+        // Mesmo motivo do Pix: a cobrança usa o valor lido aqui.
+        amount: before.amount,
         OR: [{ cardClaimedAt: null }, { cardClaimedAt: { lt: staleBefore } }],
         AND: [
           // Exclusão mútua com o Pix: nenhuma reivindicação de cartão pode
@@ -847,7 +1052,7 @@ async function claimCardAttempt(orderId: string, cardToken: string): Promise<str
         cardTokenFingerprint: fingerprint,
       },
     });
-    if (claimed.count > 0) return idempotencyKey;
+    if (claimed.count > 0) return { idempotencyKey, amount: before.amount };
   }
 
   throw emAndamento;
@@ -874,15 +1079,16 @@ export async function createCardPaymentAttempt(
   orderId: string,
   token: string | null,
   card: CardAttemptInput,
+  expectedAmountCents?: number,
 ): Promise<CardAttemptResult> {
   const order = await loadRetryableOrder(orderId, token);
-  const idempotencyKey = await claimCardAttempt(order.id, card.token);
+  const { idempotencyKey, amount } = await claimCardAttempt(order.id, card.token, expectedAmountCents);
 
   const provider = getPaymentProvider();
   try {
     const result = await provider.createPayment({
       orderId: order.id,
-      amount: order.amount,
+      amount,
       currency: order.currency,
       method: "CARD",
       payer: {

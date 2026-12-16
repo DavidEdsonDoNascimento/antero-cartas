@@ -1,5 +1,27 @@
 # 0005 — ChangeLog · Antero Cartas
 
+## [Não lançado] — Painel administrativo: planos e preços (etapa 3) — 2026-12-18
+
+### Adicionado
+- `/admin/planos`: alteração do preço de cada plano com confirmação na tela, histórico das
+  alterações e navegação "Visão geral · Planos e preços" (D79, docs/0013).
+- `PlanPrice`: versões imutáveis de preço por plano, com trava de concorrência e auditoria
+  (`plan_price_changed`/`plan_price_change_rejected`) na mesma transação.
+- `GET /api/plans`: preço vigente público, somente leitura e sem cache.
+
+### Alterado
+- Landing, criador, checkout, Pix e cartão mostram o preço do servidor; nenhum preço fica
+  embutido no build. A landing passa a ser renderizada a cada requisição.
+- Pedido novo usa o preço vigente. Pedido pendente sem cobrança viva é atualizado ao voltar ao
+  checkout; com Pix ou cartão emitido, mantém o valor original. Preço alterado entre a exibição e
+  a confirmação gera 409 `price_changed` e a tela pede nova confirmação.
+- `PLAN_*_PRICE` e `NEXT_PUBLIC_PLAN_*_PRICE` viram só fallback do servidor, usado enquanto o
+  plano não tiver preço cadastrado no painel.
+
+### Banco
+- Migration `20261218120000_admin_plan_pricing`: tabela `PlanPrice` e `Order.planPriceId`
+  (opcional). Aditiva; não insere preço nem reescreve linhas.
+
 ## [Não lançado] — Painel administrativo: login por e-mail e senha — 2026-12-17
 
 ### Alterado

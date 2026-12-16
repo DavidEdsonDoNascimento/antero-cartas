@@ -12,7 +12,9 @@ export type AdminAuditAction =
   | "login_failed"
   | "login_blocked"
   | "logout"
-  | "sessions_revoked";
+  | "sessions_revoked"
+  | "plan_price_changed"
+  | "plan_price_change_rejected";
 
 /** Motivos atuais. Registros antigos (etapa 1) podem ter `invalid_totp` e afins. */
 export type LoginFailureReason = "invalid_email" | "invalid_password" | "invalid_email_and_password";

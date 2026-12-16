@@ -7,6 +7,7 @@
 import type { Cart } from "@/lib/types";
 import type { PhotoFraming } from "@/lib/photoFraming";
 import { extensionForMime } from "@/lib/imageMagic";
+import type { PublicPlanPrices } from "@/lib/planPrice";
 
 const EDIT_TOKEN_HEADER = "x-cart-edit-token";
 
@@ -207,6 +208,13 @@ export function reorderPhotos(
   });
 }
 
+// --- Preços dos planos -----------------------------------------------------------
+
+/** Preço vigente dos planos, sempre do servidor e sem cache (docs/0013). */
+export function fetchPlanPrices(): Promise<{ plans: PublicPlanPrices }> {
+  return request("/api/plans", { cache: "no-store", timeoutMs: 10_000 });
+}
+
 // --- Pedido / pagamento mock ----------------------------------------------------
 
 export interface OrderSummary {
@@ -230,6 +238,8 @@ export interface OrderResult {
 export interface CreateOrderInput {
   cartId: string;
   planType: Cart["planType"];
+  /** Valor que a tela mostrou (centavos). Só detecta tela desatualizada (409 `price_changed`). */
+  expectedAmountCents?: number;
   customerName: string;
   customerEmail: string;
   customerPhone?: string;
@@ -291,6 +301,8 @@ export interface CardPaymentInput {
   installments: number;
   paymentMethodId: string;
   issuerId?: string;
+  /** Valor mostrado no formulário do cartão (centavos); nunca define a cobrança. */
+  expectedAmountCents?: number;
 }
 
 export function createCardPayment(

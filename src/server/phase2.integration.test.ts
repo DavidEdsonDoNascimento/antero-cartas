@@ -216,8 +216,8 @@ describe.skipIf(!RUN)("Fase 2 — integração com banco real", { timeout: DB_TI
     });
     cartIdsToClean.push(cart.id);
 
-    const { getPlan } = await import("@/config/plans");
-    const realPrice = getPlan("LIMITED").priceCents;
+    const { getCurrentPlanPrice } = await import("@/server/pricing/planPrices");
+    const realPrice = (await getCurrentPlanPrice("LIMITED")).amountCents;
 
     const order = await orderService.createOrder(editToken, {
       cartId: cart.id,

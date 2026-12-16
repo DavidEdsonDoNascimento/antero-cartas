@@ -8,6 +8,7 @@ export type ApiErrorCode =
   | "forbidden"
   | "not_found"
   | "conflict"
+  | "price_changed"
   | "forbidden_state"
   | "limit_reached"
   | "pending_payment_incomplete"
@@ -23,6 +24,8 @@ const STATUS: Record<ApiErrorCode, number> = {
   forbidden: 403,
   not_found: 404,
   conflict: 409,
+  /** O preço mudou depois que o cliente o viu (docs/0013): a tela recarrega o valor. */
+  price_changed: 409,
   forbidden_state: 409,
   limit_reached: 409,
   pending_payment_incomplete: 422,

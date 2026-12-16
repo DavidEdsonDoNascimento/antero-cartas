@@ -1,17 +1,24 @@
 import { describe, it, expect } from "vitest";
-import { getPlan, formatBRL, plans, PLAN_LIMITED_PRICE, PLAN_PERMANENT_PRICE } from "@/config/plans";
+import { getPlan, formatBRL, plans, PLAN_PRICE_MIN_CENTS, PLAN_PRICE_MAX_CENTS } from "@/config/plans";
 
 describe("getPlan", () => {
   it("retorna o plano correto para LIMITED e PERMANENT", () => {
-    expect(getPlan("LIMITED").priceCents).toBe(PLAN_LIMITED_PRICE);
-    expect(getPlan("PERMANENT").priceCents).toBe(PLAN_PERMANENT_PRICE);
+    expect(getPlan("LIMITED").name).toBe("Essencial");
+    expect(getPlan("PERMANENT").name).toBe("Para Sempre");
   });
 
-  it("os dois planos configurados têm preço em centavos > 0", () => {
+  it("o catálogo não carrega preço: ele é do servidor (docs/0013)", () => {
     for (const plan of plans) {
-      expect(plan.priceCents).toBeGreaterThan(0);
-      expect(Number.isInteger(plan.priceCents)).toBe(true);
+      expect(plan).not.toHaveProperty("priceCents");
+      expect(JSON.stringify(plan)).not.toMatch(/price/i);
     }
+  });
+
+  it("limites do preço cadastrável são centavos inteiros e coerentes", () => {
+    expect(Number.isInteger(PLAN_PRICE_MIN_CENTS)).toBe(true);
+    expect(Number.isInteger(PLAN_PRICE_MAX_CENTS)).toBe(true);
+    expect(PLAN_PRICE_MIN_CENTS).toBeGreaterThan(0);
+    expect(PLAN_PRICE_MAX_CENTS).toBeGreaterThan(PLAN_PRICE_MIN_CENTS);
   });
 });
 

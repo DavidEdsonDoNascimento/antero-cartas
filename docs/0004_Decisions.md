@@ -908,3 +908,29 @@ Substitui o segundo fator de D77. O resto de D77 continua valendo. Guia: `docs/0
   funcionando durante o deploy e num rollback (ela ainda grava o campo). Pode sair numa
   etapa futura. Nenhuma tabela de cartinhas, pedidos ou pagamentos muda.
 - **Dependência removida:** `otpauth`. O `qrcode` fica: o Pix o usa.
+
+## D79 — Preço dos planos versionado no banco e lido pelo servidor
+Guia: `docs/0013_Planos_e_Precos.md`.
+
+- **Por quê:** mudar preço exigia trocar variável e refazer o build. O preço exibido vinha do
+  build (`NEXT_PUBLIC_*`) e o cobrado, do runtime (`PLAN_*`), e os dois podiam divergir.
+- **Armazenamento:** `PlanPrice` com uma linha por versão, nunca editada. O vigente é a maior
+  `version` do plano. `@@unique([planType, version])` + `expectedVersion` dão concorrência
+  otimista sem lock explícito. Retry da mesma sessão e do mesmo valor é idempotente. A auditoria
+  fica na mesma transação. Descartado: uma linha por plano com `UPDATE`, que perderia o histórico
+  e exigiria uma trava separada.
+- **Fallback:** sem versão, vale exatamente a regra de cobrança anterior (`PLAN_*_PRICE` →
+  `NEXT_PUBLIC_*` → código). A migration não insere preço, porque os valores do código não são
+  necessariamente os de produção. O operador registra os valores atuais no painel depois do
+  deploy.
+- **Pedido:** `Order.amount` continua sendo o retrato do valor e a fonte da cobrança e do
+  webhook. `Order.planPriceId` é opcional e só para rastrear. Um PENDING só muda de valor ou de
+  plano sem cobrança viva (`pendingChargeState`/`repriceableWhere`, atualização condicional). As
+  reservas de Pix e cartão ficam amarradas ao valor lido. O navegador manda
+  `expectedAmountCents` só para detectar tela desatualizada (409 `price_changed`).
+- **Exibição:** landing `force-dynamic` (uma consulta trivial por visita); criador e checkout
+  via `GET /api/plans` (`no-store`); depois do pedido, a tela mostra `order.amount`. Descartado:
+  ISR com `revalidatePath`, que depende do banco no build e de cache por instância. Também
+  descartado: preço como prop de `/criar` dinâmica, menos fresco que buscar ao abrir o passo.
+- **Testes:** os que mudam o preço global rodam no projeto `isolated-db` do vitest, depois dos
+  demais e em série, para não afetar os testes que contam com o preço padrão.

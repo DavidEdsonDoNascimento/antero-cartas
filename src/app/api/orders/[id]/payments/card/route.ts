@@ -37,7 +37,9 @@ export async function POST(
       throw new ApiError("invalid", "Dados do cartão inválidos: " + parsed.error.issues[0]?.message);
     }
 
-    const result = await createCardPaymentAttempt(id, readEditToken(req), parsed.data);
+    // O valor esperado só detecta tela desatualizada; nunca vai ao provedor.
+    const { expectedAmountCents, ...card } = parsed.data;
+    const result = await createCardPaymentAttempt(id, readEditToken(req), card, expectedAmountCents);
     track("payment_method_selected", { method: "card" });
     if (result.status === "failed") {
       track("payment_failed", { method: "card" });

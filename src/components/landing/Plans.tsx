@@ -1,16 +1,19 @@
 import { plans, formatBRL } from "@/config/plans";
+import type { PublicPlanPrices } from "@/lib/planPrice";
 import { positioning } from "@/config/site";
 import { CreateCta } from "@/components/create/CreateCta";
 import { ArrowIcon, CardIcon, CheckIcon, PixIcon } from "@/components/paper-light/icons";
 
 /**
- * Planos e pagamento. Preço, prazo e itens vêm de `config/plans.ts` (a fonte
- * única, que o servidor também usa): nenhum valor é escrito aqui. A etiqueta
+ * Planos e pagamento. Prazo e itens vêm de `config/plans.ts`; o PREÇO vem do
+ * servidor (`getPublicPlanPrices`, a mesma fonte da cobrança), lido a cada
+ * requisição pela página — nenhum valor é escrito aqui nem embutido no build.
+ * Sem preço (banco indisponível), o card não inventa um valor. A etiqueta
  * "Mais escolhido" do plano NÃO é exibida: não há dado que a sustente.
  * O plano é escolhido no fim do fluxo, com a carta pronta; por isso há um único
  * botão para os dois, em vez de "Criar com o plano X".
  */
-export function Plans() {
+export function Plans({ prices }: { prices: PublicPlanPrices | null }) {
   return (
     <section id="planos" className="pl-section" aria-labelledby="pl-plans-title">
       <div className="pl-container">
@@ -27,7 +30,7 @@ export function Plans() {
             <article key={plan.type} className={`pl-plan${plan.durationDays === null ? " pl-plan--forever" : ""}`}>
               <h3 className="pl-plan__name">{plan.name}</h3>
               <p className="pl-plan__price">
-                {formatBRL(plan.priceCents)}
+                {prices ? formatBRL(prices[plan.type].amountCents) : <span className="pl-plan__price-na">Valor no checkout</span>}
                 <small>pagamento único</small>
               </p>
               <ul className="pl-plan__list">

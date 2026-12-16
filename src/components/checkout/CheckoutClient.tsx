@@ -7,6 +7,7 @@ import type { Cart } from "@/lib/types";
 import { loadSession } from "@/lib/cartSession";
 import { fetchCart, createOrder, mockConfirm, ApiClientError, type OrderSummary } from "@/lib/api";
 import { getPlan, formatBRL } from "@/config/plans";
+import { usePlanPrices } from "@/lib/usePlanPrices";
 import { LIMITS } from "@/lib/limits";
 import { site } from "@/config/site";
 import { flags } from "@/config/flags";
@@ -19,7 +20,8 @@ type State =
   | { step: "loading" }
   | { step: "session_mismatch" }
   | { step: "form"; cart: Cart; token: string }
-  | { step: "paying"; cart: Cart; token: string; order: OrderSummary }
+  /** `shownCents`: o valor que o formulário mostrou (para avisar se o pedido manteve outro). */
+  | { step: "paying"; cart: Cart; token: string; order: OrderSummary; shownCents: number }
   | { step: "confirming"; order: OrderSummary }
   | { step: "error"; message: string };
 
@@ -83,8 +85,8 @@ export function CheckoutClient({ cartId }: { cartId: string }) {
       <CheckoutForm
         cart={state.cart}
         token={state.token}
-        onOrderCreated={(order) =>
-          setState({ step: "paying", cart: state.cart, token: state.token, order })
+        onOrderCreated={(order, shownCents) =>
+          setState({ step: "paying", cart: state.cart, token: state.token, order, shownCents })
         }
       />
     );
@@ -95,6 +97,7 @@ export function CheckoutClient({ cartId }: { cartId: string }) {
       return (
         <RealPaymentPanel
           order={state.order}
+          shownCents={state.shownCents}
           token={state.token}
           onBack={() => setState({ step: "form", cart: state.cart, token: state.token })}
           onDone={(orderId) => router.push(`/pedido/${orderId}/sucesso`)}
@@ -139,8 +142,10 @@ function CheckoutForm({
 }: {
   cart: Cart;
   token: string;
-  onOrderCreated: (order: OrderSummary) => void;
+  onOrderCreated: (order: OrderSummary, shownCents: number) => void;
 }) {
+  const { state: priceState, reload: reloadPrices } = usePlanPrices();
+  const [priceNotice, setPriceNotice] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -149,26 +154,48 @@ function CheckoutForm({
   const [error, setError] = useState<string | null>(null);
 
   const plan = cart.planType ? getPlan(cart.planType) : null;
+  // Preço vigente do servidor (docs/0013); nunca um valor do bundle.
+  const shownCents = plan && priceState.status === "ready" ? priceState.prices[plan.type].amountCents : null;
   const canSubmit =
-    !!plan && name.trim().length > 0 && /\S+@\S+\.\S+/.test(email) && acceptTerms && !submitting;
+    !!plan &&
+    shownCents !== null &&
+    name.trim().length > 0 &&
+    /\S+@\S+\.\S+/.test(email) &&
+    acceptTerms &&
+    !submitting;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!plan) return;
+    if (!plan || shownCents === null) return;
     setSubmitting(true);
     setError(null);
+    setPriceNotice(null);
     try {
       const { order } = await createOrder(token, {
         cartId: cart.id,
         planType: plan.type,
+        // Só para o servidor perceber uma tela desatualizada; quem define o valor é ele.
+        expectedAmountCents: shownCents,
         customerName: name.trim(),
         customerEmail: email.trim(),
         customerPhone: phone.trim() || undefined,
         acceptTerms: true,
       });
       track("payment_created", { plan: plan.type });
-      onOrderCreated(order);
+      onOrderCreated(order, shownCents);
     } catch (err) {
+      if (err instanceof ApiClientError && err.code === "price_changed") {
+        // O preço mudou depois que esta tela abriu: mostra o novo valor e
+        // espera a pessoa confirmar de novo. Nada foi criado nem cobrado.
+        const fresh = await reloadPrices();
+        const next = fresh ? fresh[plan.type].amountCents : null;
+        setPriceNotice(
+          next !== null
+            ? `O preço do plano ${plan.name} mudou de ${formatBRL(shownCents)} para ${formatBRL(next)}. Confira o novo valor e toque em Continuar para seguir.`
+            : err.message,
+        );
+        return;
+      }
       setError(
         err instanceof ApiClientError ? err.message : "Não foi possível criar o pedido.",
       );
@@ -201,9 +228,30 @@ function CheckoutForm({
             <p className="font-medium text-grafite">Cartinha: {cart.title || "Sem título"}</p>
             <p className="text-sm text-grafite/60">Plano {plan.name}</p>
           </div>
-          <span className="text-lg font-bold text-vinho">{formatBRL(plan.priceCents)}</span>
+          {shownCents !== null ? (
+            <span className="text-lg font-bold text-vinho">{formatBRL(shownCents)}</span>
+          ) : (
+            <span
+              aria-label={priceState.status === "loading" ? "Carregando preço" : "Preço indisponível"}
+              className={`block h-6 w-20 rounded-md bg-rosa/20 ${priceState.status === "loading" ? "animate-pulse" : ""}`}
+            />
+          )}
         </div>
       </div>
+
+      {priceState.status === "error" && (
+        <p role="alert" className="mt-3 text-sm text-vinho">
+          Não foi possível carregar o preço agora.{" "}
+          <button type="button" onClick={() => void reloadPrices()} className="font-medium underline">
+            Tentar de novo
+          </button>
+        </p>
+      )}
+      {priceNotice && (
+        <p role="alert" className="mt-3 rounded-xl bg-dourado/15 p-3 text-sm text-grafite">
+          {priceNotice}
+        </p>
+      )}
 
       <form onSubmit={submit} className="mt-6 space-y-4">
         <Field label="Nome completo">
@@ -266,7 +314,7 @@ function CheckoutForm({
         {error && <p className="text-sm text-vinho">{error}</p>}
 
         <PrimaryButton type="submit" disabled={!canSubmit}>
-          {submitting ? "Enviando…" : `Continuar — ${formatBRL(plan.priceCents)}`}
+          {submitting ? "Enviando…" : shownCents !== null ? `Continuar — ${formatBRL(shownCents)}` : "Continuar"}
         </PrimaryButton>
       </form>
     </div>
@@ -307,11 +355,13 @@ function PaymentUnavailablePanel({ onBack }: { onBack: () => void }) {
  */
 function RealPaymentPanel({
   order,
+  shownCents,
   token,
   onBack,
   onDone,
 }: {
   order: OrderSummary;
+  shownCents: number;
   token: string;
   onBack: () => void;
   onDone: (orderId: string) => void;
@@ -322,12 +372,13 @@ function RealPaymentPanel({
     return <PixPaymentPanel order={order} token={token} onDone={onDone} />;
   }
   if (method === "card") {
-    return <CardPaymentPanel order={order} token={token} onDone={onDone} />;
+    return <CardPaymentPanel order={order} token={token} onDone={onDone} onBack={onBack} />;
   }
 
   return (
     <div className="mx-auto max-w-md px-4 py-10 text-center">
       <h1 className="text-2xl font-semibold text-vinho">Como você quer pagar?</h1>
+      <OrderAmount order={order} shownCents={shownCents} />
       <div className="mt-6 space-y-3">
         <PrimaryButton onClick={() => setMethod("pix")}>💠 Pagar com Pix</PrimaryButton>
         <button
@@ -340,6 +391,26 @@ function RealPaymentPanel({
       <button onClick={onBack} className="mt-6 text-sm font-medium text-vinho underline">
         Voltar
       </button>
+    </div>
+  );
+}
+
+/**
+ * Valor do PEDIDO (o que será cobrado), não o preço vigente. Quando o pedido
+ * já tinha uma cobrança gerada com outro valor, esse valor é mantido
+ * (docs/0013) e a pessoa é avisada aqui, antes de escolher como pagar.
+ */
+function OrderAmount({ order, shownCents }: { order: OrderSummary; shownCents: number }) {
+  return (
+    <div className="mt-3">
+      <p className="text-sm text-grafite/70">
+        Plano {getPlan(order.planType).name} · <span className="font-bold text-vinho">{formatBRL(order.amount)}</span>
+      </p>
+      {order.amount !== shownCents && (
+        <p role="status" className="mt-3 rounded-xl bg-dourado/15 p-3 text-sm text-grafite">
+          Este pedido já tinha um pagamento gerado por {formatBRL(order.amount)}, e esse valor foi mantido.
+        </p>
+      )}
     </div>
   );
 }

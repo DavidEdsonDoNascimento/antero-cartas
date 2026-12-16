@@ -1470,6 +1470,12 @@
   color: var(--pl-wine);
 }
 
+/* Banco indisponível: nenhum valor é inventado (docs/0013). */
+.pl-plan__price-na {
+  font-size: 1.4rem;
+  letter-spacing: 0;
+}
+
 .pl-plan__price small {
   display: block;
   margin: 8px 0 0;
