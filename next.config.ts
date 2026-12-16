@@ -62,6 +62,17 @@ const nextConfig: NextConfig = {
         source: "/presente/:path*",
         headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" }],
       },
+      {
+        // Painel administrativo e suas APIs: nunca indexados. As páginas são
+        // dinâmicas (leem cookie) e o Next já as serve com Cache-Control
+        // privado; as APIs respondem `no-store` explicitamente.
+        source: "/admin/:path*",
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" }],
+      },
+      {
+        source: "/api/admin/:path*",
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" }],
+      },
     ];
   },
 };

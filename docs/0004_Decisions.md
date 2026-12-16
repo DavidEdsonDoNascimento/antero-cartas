@@ -812,3 +812,58 @@ de `CardPreview`. `paperLight.test.ts` falha se uma regra escapar do escopo.
   a métrica oscilava. Um filtro `feTurbulence` no SVG foi pior (atrasa a pintura do texto). O grão do
   envelope vive agora em `::after`, com o mesmo ladrilho barato: LCP estável (~850 ms, igual ao da
   landing antiga). Sem o grão do bolso o LCP seria ~450 ms (o texto), mas mudaria o acabamento aprovado.
+
+---
+
+# Painel administrativo
+
+## D77 — Acesso administrativo: conta única, senha + TOTP, sessão no banco
+Etapa 1 do painel (`/admin`): só o acesso. Guia de operação: `docs/0012_Painel_Admin_Acesso.md`.
+
+- **Conta única por ambiente**, sem tabela de usuários: `ADMIN_PASSWORD_HASH` (scrypt de
+  `node:crypto`, N=2^15, r=8, p=3) e `ADMIN_TOTP_SECRET` (TOTP via `otpauth`, única
+  dependência nova). Não há algoritmo criptográfico próprio. O formato do hash não usa `$`,
+  porque o `.env` do Next expande `$VAR`. Se faltar ou for inválida, o painel desliga (falha
+  fechada) e o site público não muda.
+- **Sem auth.js/NextAuth:** com uma conta, sem OAuth e sem cadastro, a biblioteca traria mais
+  superfície (provedores, callbacks, JWT) do que resolve. O que falta (sessão, limite,
+  auditoria e telas) são cerca de 1.200 linhas com testes próprios, nas convenções do projeto: Route Handlers, `ApiError`,
+  manutenção e testes estruturais.
+- **Sessão no PostgreSQL**, e não JWT, para que logout e revogação valham na hora. O cookie
+  carrega 256 bits aleatórios e o banco guarda só o SHA-256 (como o token de edição, D30).
+  `HttpOnly`, `SameSite=Strict`, `Secure` + `__Host-` quando `APP_ENV=production`. A sessão
+  expira em 12 h no máximo ou após 2 h sem uso. Cada sessão guarda uma impressão das
+  credenciais: trocar a senha ou o segredo encerra todas, e esse é o caminho de recuperação
+  quando o celular se perde.
+- **TOTP de uso único:** `AdminSession.totpStep` é `@unique`, e o login exige um passo maior
+  que o último usado. Sessões não são apagadas, só revogadas, para preservar esse máximo.
+- **Limite de tentativas no banco**, não no rate limit em memória, que zera a cada restart
+  e é por instância. A contagem vem de `AdminAuditLog`:
+  - 5 falhas por cliente em 15 min (HMAC do último `X-Forwarded-For`, o que o Traefik
+    acrescenta; IPv6 por /64);
+  - 5 falhas **com a senha correta** (código errado ou reutilizado) bloqueiam todo login e
+    geram alerta no log.
+
+  Na revisão final, um limite global por qualquer falha (20 em 15 min) foi descartado: com
+  poucos IPs, um terceiro trancava o painel indefinidamente. O fator senha fica protegido
+  por ≥ 16 caracteres + scrypt e pelo limite por cliente; o fator TOTP, pelo limite global,
+  que só quem tem a senha dispara. O bloqueio barra até a senha certa e não se prolonga com
+  novas tentativas.
+- **Custo do scrypt:** ~160 ms e 32 MiB no pool de threads do Node, o mesmo das leituras de
+  fotos. Medido: 16 logins simultâneos atrasaram um `readFile` em ~730 ms. Por isso há no
+  máximo 2 verificações ao mesmo tempo (o excesso responde 429 sem calcular) e o limitador
+  em memória já existente (`src/lib/rateLimit.ts`, 10/min por cliente) corta rajadas antes
+  do banco. Custo aceito: um ataque distribuído por milhares de endereços pode ocupar as duas
+  vagas e atrasar o login do administrador enquanto durar.
+- **Autorização em cada página e rota**, nunca no layout, que não re-renderiza na navegação
+  (guia de auth do Next 16), nem em `proxy.ts` (D71): `requireAdminPage()` e
+  `requireAdminApi(req)`. `adminWiring.test.ts` trava a regra para as etapas seguintes e
+  também garante que nada fora da área administrativa importa `@/server/admin` ou toca as
+  tabelas de admin.
+- **CSRF:** Route Handlers não têm a checagem de origem das Server Actions, que o projeto não
+  usa. As mutações exigem `Origin` do site e `Sec-Fetch-Site: same-origin` quando presente, e
+  o login exige JSON. O cookie `Strict` é a segunda camada.
+- **Privacidade:** `X-Robots-Tag: noindex` em `/admin` e `/api/admin`, `robots.txt`, metadata
+  `noindex`, respostas `no-store`, pageviews de `/admin` descartados no analytics e ids
+  futuros mascarados no Sentry. A auditoria nunca grava senha, código, token, IP em claro ou
+  conteúdo de cartinha.

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  isAnalyticsExcludedUrl,
   sanitizeAnalyticsUrl,
   sanitizeAnalyticsProps,
   isSafeAnalyticsKey,
@@ -121,5 +122,24 @@ describe("sanitizeAnalyticsUrl — prévia pública (2.0)", () => {
     expect(sanitizeAnalyticsUrl(`${ORIGIN}/presente/abcdefghijkmnpqrstuvwxyz23/foto`)).toBe(
       `${ORIGIN}/presente/[id]/foto`,
     );
+  });
+});
+
+describe("isAnalyticsExcludedUrl — painel administrativo", () => {
+  it("descarta qualquer página de /admin", () => {
+    expect(isAnalyticsExcludedUrl(`${ORIGIN}/admin`)).toBe(true);
+    expect(isAnalyticsExcludedUrl(`${ORIGIN}/admin/`)).toBe(true);
+    expect(isAnalyticsExcludedUrl(`${ORIGIN}/admin/login`)).toBe(true);
+    expect(isAnalyticsExcludedUrl(`${ORIGIN}/admin/cartinhas/abc?x=1`)).toBe(true);
+  });
+
+  it("mantém as páginas públicas (inclusive as que só começam com 'admin')", () => {
+    expect(isAnalyticsExcludedUrl(`${ORIGIN}/`)).toBe(false);
+    expect(isAnalyticsExcludedUrl(`${ORIGIN}/criar`)).toBe(false);
+    expect(isAnalyticsExcludedUrl(`${ORIGIN}/administracao`)).toBe(false);
+  });
+
+  it("URL ilegível é descartada (na dúvida, não envia)", () => {
+    expect(isAnalyticsExcludedUrl("não é url")).toBe(true);
   });
 });

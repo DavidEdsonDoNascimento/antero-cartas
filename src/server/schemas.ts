@@ -123,3 +123,20 @@ export const cardPaymentSchema = z.object({
 });
 
 export type CardPaymentInput = z.infer<typeof cardPaymentSchema>;
+
+/**
+ * Login do painel administrativo. Só limites de forma: a verificação real
+ * (scrypt + TOTP) é do serviço. O teto da senha evita gastar scrypt com
+ * corpos enormes; o código aceita espaços (os apps mostram "123 456").
+ */
+export const adminLoginSchema = z
+  .object({
+    password: z.string().min(1).max(1024),
+    code: z
+      .string()
+      .transform((v) => v.replace(/\s+/g, ""))
+      .pipe(z.string().regex(/^\d{6}$/)),
+  })
+  .strict();
+
+export type AdminLoginInput = z.infer<typeof adminLoginSchema>;

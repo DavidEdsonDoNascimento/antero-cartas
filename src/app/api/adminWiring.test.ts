@@ -1,0 +1,126 @@
+import { describe, it, expect } from "vitest";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import path from "node:path";
+import robots from "@/app/robots";
+import { PUBLIC_ROUTES } from "@/app/sitemap";
+
+/**
+ * Guarda estrutural do painel administrativo (mesmo espírito de
+ * `maintenanceWiring.test.ts`): cobre as páginas e rotas que vierem depois.
+ *
+ * - toda página em `src/app/admin` (exceto o login) chama `requireAdminPage()`;
+ * - todo handler em `src/app/api/admin` chama `requireAdminApi(` — a única
+ *   exceção é o POST do login;
+ * - as tabelas de admin só são tocadas por `src/server/admin`;
+ * - nada fora da área administrativa importa `@/server/admin`, e nenhum
+ *   componente de cliente importa (o que levaria código de servidor ao bundle).
+ */
+
+const APP_DIR = path.resolve(__dirname, "..");
+const SRC_DIR = path.resolve(APP_DIR, "..");
+
+function walk(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const full = path.join(dir, name);
+    return statSync(full).isDirectory() ? walk(full) : [full];
+  });
+}
+
+const rel = (file: string) => path.relative(SRC_DIR, file).split(path.sep).join("/");
+const isTest = (file: string) => /\.test\.tsx?$/.test(file);
+
+const sourceFiles = walk(SRC_DIR)
+  .filter((f) => /\.(ts|tsx)$/.test(f) && !isTest(f))
+  .filter((f) => !f.includes(`${path.sep}generated${path.sep}`));
+
+const ADMIN_AREAS = ["app/admin/", "app/api/admin/", "server/admin/", "components/admin/"];
+const inAdminArea = (file: string) => ADMIN_AREAS.some((area) => rel(file).startsWith(area));
+
+const PUBLIC_ADMIN_PAGES = new Set(["app/admin/login/page.tsx"]);
+const UNAUTHENTICATED_HANDLERS = new Set(["app/api/admin/session/route.ts:POST"]);
+
+function handlerBodies(source: string): Map<string, string> {
+  const re = /export\s+(?:async\s+)?function\s+(GET|HEAD|OPTIONS|POST|PUT|PATCH|DELETE)\s*\(/g;
+  const matches = [...source.matchAll(re)];
+  const out = new Map<string, string>();
+  matches.forEach((m, i) => {
+    out.set(m[1], source.slice(m.index ?? 0, matches[i + 1]?.index ?? source.length));
+  });
+  return out;
+}
+
+describe("painel administrativo — autorização em todas as páginas e rotas", () => {
+  const adminPages = sourceFiles.filter((f) => rel(f).startsWith("app/admin/") && path.basename(f) === "page.tsx");
+  const adminRoutes = sourceFiles.filter(
+    (f) => rel(f).startsWith("app/api/admin/") && path.basename(f) === "route.ts",
+  );
+
+  it("encontra as páginas e rotas do painel", () => {
+    expect(adminPages.map(rel)).toContain("app/admin/page.tsx");
+    expect(adminRoutes.map(rel)).toContain("app/api/admin/session/route.ts");
+  });
+
+  it.each(adminPages.map(rel))("%s", (file) => {
+    if (PUBLIC_ADMIN_PAGES.has(file)) return;
+    const source = readFileSync(path.join(SRC_DIR, file), "utf8");
+    expect(source, `${file} precisa chamar requireAdminPage()`).toMatch(/await requireAdminPage\(\)/);
+  });
+
+  it.each(adminPages.map(rel))("%s é sempre dinâmica (credenciais só existem no runtime)", (file) => {
+    const source = readFileSync(path.join(SRC_DIR, file), "utf8");
+    expect(source).toMatch(/export const dynamic = "force-dynamic"/);
+  });
+
+  it.each(adminRoutes.map(rel))("%s", (file) => {
+    const bodies = handlerBodies(readFileSync(path.join(SRC_DIR, file), "utf8"));
+    expect(bodies.size).toBeGreaterThan(0);
+    for (const [method, body] of bodies) {
+      if (UNAUTHENTICATED_HANDLERS.has(`${file}:${method}`)) continue;
+      expect(body, `${method} em ${file} precisa chamar requireAdminApi(req)`).toMatch(/requireAdminApi\(/);
+    }
+  });
+
+  it("o layout do painel não é usado como barreira (cada página se protege)", () => {
+    const layout = readFileSync(path.join(SRC_DIR, "app/admin/layout.tsx"), "utf8");
+    expect(layout).not.toMatch(/prisma|cookies\(/);
+  });
+});
+
+describe("painel administrativo — nada vaza para rotas públicas", () => {
+  it("só src/server/admin toca as tabelas de admin", () => {
+    const offenders = sourceFiles
+      .filter((f) => /prisma\.admin(Session|AuditLog)|\.admin(Session|AuditLog)\./.test(readFileSync(f, "utf8")))
+      .map(rel)
+      .filter((f) => !f.startsWith("server/admin/"));
+    expect(offenders).toEqual([]);
+  });
+
+  it("nenhum arquivo fora da área administrativa importa @/server/admin", () => {
+    const offenders = sourceFiles
+      .filter((f) => !inAdminArea(f))
+      .filter((f) => /from\s+["']@\/server\/admin/.test(readFileSync(f, "utf8")))
+      .map(rel);
+    expect(offenders).toEqual([]);
+  });
+
+  it("nenhum componente de cliente importa código de servidor do painel", () => {
+    const offenders = sourceFiles
+      .filter((f) => /^\s*["']use client["']/m.test(readFileSync(f, "utf8")))
+      .filter((f) => /from\s+["']@\/server\//.test(readFileSync(f, "utf8")))
+      .map(rel);
+    expect(offenders).toEqual([]);
+  });
+
+  it("/admin fica fora do sitemap e bloqueado no robots.txt", () => {
+    expect(PUBLIC_ROUTES.map((r) => r.path).some((p) => p.startsWith("/admin"))).toBe(false);
+    const rules = robots().rules;
+    const disallow = (Array.isArray(rules) ? rules : [rules]).flatMap((r) => r.disallow ?? []);
+    expect(disallow).toContain("/admin");
+  });
+
+  it("next.config marca /admin e /api/admin como não indexáveis", () => {
+    const config = readFileSync(path.join(SRC_DIR, "..", "next.config.ts"), "utf8");
+    expect(config).toMatch(/source: "\/admin\/:path\*"[\s\S]{0,200}noindex/);
+    expect(config).toMatch(/source: "\/api\/admin\/:path\*"[\s\S]{0,200}noindex/);
+  });
+});

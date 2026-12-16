@@ -5,6 +5,7 @@
 export type ApiErrorCode =
   | "invalid"
   | "unauthorized"
+  | "forbidden"
   | "not_found"
   | "conflict"
   | "forbidden_state"
@@ -13,11 +14,13 @@ export type ApiErrorCode =
   | "mock_disabled"
   | "rate_limited"
   | "maintenance"
+  | "admin_disabled"
   | "server";
 
 const STATUS: Record<ApiErrorCode, number> = {
   invalid: 400,
   unauthorized: 401,
+  forbidden: 403,
   not_found: 404,
   conflict: 409,
   forbidden_state: 409,
@@ -26,6 +29,7 @@ const STATUS: Record<ApiErrorCode, number> = {
   mock_disabled: 403,
   rate_limited: 429,
   maintenance: 503,
+  admin_disabled: 503,
   server: 500,
 };
 

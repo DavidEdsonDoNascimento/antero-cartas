@@ -2,7 +2,7 @@
 
 import { Analytics } from "@vercel/analytics/react";
 import { ANALYTICS_ENABLED } from "@/lib/analytics";
-import { sanitizeAnalyticsUrl } from "@/lib/analyticsPrivacy";
+import { isAnalyticsExcludedUrl, sanitizeAnalyticsUrl } from "@/lib/analyticsPrivacy";
 
 /**
  * Pageviews do Vercel Web Analytics (task 011, seção 9.2): gratuito no plano
@@ -20,7 +20,9 @@ export function WebAnalytics() {
 
   return (
     <Analytics
-      beforeSend={(event) => ({ ...event, url: sanitizeAnalyticsUrl(event.url) })}
+      beforeSend={(event) =>
+        isAnalyticsExcludedUrl(event.url) ? null : { ...event, url: sanitizeAnalyticsUrl(event.url) }
+      }
     />
   );
 }
