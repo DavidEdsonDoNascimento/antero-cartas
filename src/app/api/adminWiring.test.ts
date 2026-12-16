@@ -80,6 +80,19 @@ describe("painel administrativo — autorização em todas as páginas e rotas",
     }
   });
 
+  it("as consultas do dashboard só são importadas (em tempo de execução) pela página protegida /admin", () => {
+    const runtimeImport = /import\s+(?!type\b)[^;]*?from\s+["']@\/server\/admin\/dashboard\/metrics["']/;
+    const importers = sourceFiles.filter((f) => runtimeImport.test(readFileSync(f, "utf8"))).map(rel);
+    expect(importers).toEqual(["app/admin/page.tsx"]);
+
+    // A sessão é validada antes de ler parâmetros ou consultar o banco.
+    const page = readFileSync(path.join(SRC_DIR, "app/admin/page.tsx"), "utf8");
+    const guard = page.indexOf("await requireAdminPage()");
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(page.indexOf("await searchParams"));
+    expect(guard).toBeLessThan(page.indexOf("loadDashboardMetrics(period)"));
+  });
+
   it("o layout do painel não é usado como barreira (cada página se protege)", () => {
     const layout = readFileSync(path.join(SRC_DIR, "app/admin/layout.tsx"), "utf8");
     expect(layout).not.toMatch(/prisma|cookies\(/);

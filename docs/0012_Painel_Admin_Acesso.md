@@ -221,3 +221,80 @@ ignorado, e `X-Real-IP` não é lido. IPv6 conta por /64. Duas premissas:
 - Sem tela de auditoria. Os registros ficam em `AdminAuditLog` e são consultados por SQL até
   uma etapa futura.
 - Os registros de auditoria não expiram sozinhos. O volume esperado é pequeno.
+
+## 10. Dashboard (visão geral)
+
+`/admin` mostra os indicadores do negócio. É uma página de servidor: chama `requireAdminPage()`
+antes de ler a URL ou consultar o banco, não tem API própria e não usa JavaScript no cliente
+(filtros por link e formulário GET). Consultas em `src/server/admin/dashboard/metrics.ts`,
+períodos em `src/server/admin/dashboard/period.ts`.
+
+### 10.1 Períodos
+
+Hoje, últimos 7 dias (hoje + 6), últimos 30 dias (padrão) e personalizado (até 366 dias). Os
+dias são os do calendário de `America/Sao_Paulo`; cada período vira o intervalo UTC
+`[meia-noite do primeiro dia, meia-noite depois do último)`. O banco guarda UTC.
+
+### 10.2 Integridade dos indicadores
+
+| Indicador | Regra | Data de referência |
+|---|---|---|
+| Cartinhas criadas | `Cart` criadas. Cada visita a `/criar` cria um rascunho; o subtotal "já têm mensagem" filtra os vazios | `Cart.createdAt` |
+| Cartinhas publicadas | `Cart.status = PUBLISHED` | `Cart.publishedAt` (= aprovação) |
+| Vendas | cartinhas distintas com pagamento real aprovado, contadas no dia da **primeira** aprovação | `min(Order.paidAt)` por cartinha |
+| Receita bruta aprovada | soma de `Order.amount` dos pagamentos reais aprovados (inclui os depois revertidos) | `Order.paidAt` |
+| Reembolsos e chargebacks | aprovados no período que hoje estão `REFUNDED`/`CHARGED_BACK` | `Order.paidAt` (coorte) |
+| Receita após reembolsos conhecidos | bruta − reembolsos − chargebacks, antes das taxas | `Order.paidAt` |
+| Pedidos pendentes | pedidos reais `PENDING` | `Order.createdAt` |
+
+- **Real** = `Order.provider <> 'mock'`. Pedidos mock nunca entram em receita, vendas,
+  pendentes ou reembolsos; aparecem só como contagem à parte.
+- **Aprovado** = `paidAt` preenchido e status `PAID | REFUNDED | CHARGED_BACK`. `paidAt` só é
+  gravado em `PENDING → PAID` e nunca é apagado.
+- **Valor**: `Order.amount` é definido pelo servidor e o webhook só aprova quando o valor do
+  Mercado Pago bate exatamente com ele.
+- **Cobrança duplicada** (duas aprovações reais na mesma cartinha): soma duas vezes na receita,
+  conta uma venda e é sinalizada.
+- **Revertido sem aprovação** (`PENDING → REFUNDED/CHARGED_BACK`, `paidAt` nulo): fica fora dos
+  totais e é sinalizado.
+
+### 10.3 Como ler os indicadores financeiros
+
+- **Receita bruta aprovada** é tudo o que foi cobrado e aprovado no período, pelo valor do pedido,
+  antes das taxas do Mercado Pago. Inclui pagamentos que depois foram reembolsados ou contestados.
+- **Reembolsos e chargebacks** são os pagamentos aprovados no período que hoje estão revertidos,
+  com quantidade e valor de cada tipo.
+- **Receita após reembolsos conhecidos** = bruta − reembolsos − chargebacks. Não é lucro, saldo
+  na conta nem valor disponível para saque.
+- **Vendas × pagamentos aprovados.** "Vendas" conta cartinhas: cada cartinha vendida conta uma
+  vez, no dia da primeira aprovação real. "Pagamentos aprovados" (no card da receita) conta
+  transações: uma cartinha pode ter mais de uma. Por isso os dois números podem diferir.
+- **Cobrança duplicada.** Se uma cartinha tem duas ou mais cobranças reais aprovadas (ex.: Pix
+  antigo pago depois de trocar de plano), cada cobrança soma na receita — o dinheiro entrou —,
+  mas a cartinha conta uma única venda, e o card "Vendas" mostra quantas estão nessa situação
+  para conferência e eventual reembolso no Mercado Pago. Uma segunda cobrança de uma cartinha
+  vendida num período anterior entra na receita do período, não em "Vendas".
+- **Mock.** Pagamentos de teste (`provider = "mock"`) nunca entram em receita, vendas, pendentes
+  ou reembolsos. O quadro "Como ler estes números" informa quantos ficaram de fora, a atividade
+  recente os marca como "teste" e "Cartinhas publicadas" indica as publicadas só com pagamento
+  de teste.
+- **Reembolsos agrupados pela data da aprovação.** O banco não guarda quando o reembolso
+  aconteceu (só o estado atual do pedido). Por isso um reembolso aparece no período em que o
+  pagamento foi **aprovado**, não no período em que o dinheiro foi devolvido. Vantagem: a
+  receita após reembolsos de um período nunca mistura pagamentos de outros períodos.
+  Consequência: os números de um período passado podem diminuir quando um pagamento dele for
+  reembolsado depois.
+- **Períodos em São Paulo.** "Hoje" é o dia do calendário de Brasília; um pagamento às 23:30 do
+  dia 16 conta no dia 16, mesmo já sendo dia 17 em UTC (ver 10.1).
+
+### 10.4 Limitações
+
+- Estorno **parcial** não é representado: o Mercado Pago mantém o pagamento `approved`, o pedido
+  continua `PAID` e o valor estornado não aparece em lugar nenhum. A receita após reembolsos é,
+  portanto, um teto; confira no painel do Mercado Pago antes de usar os valores em contas. A
+  própria tela repete esse aviso.
+- Não há data do reembolso no banco; por isso os reembolsos seguem a data da aprovação.
+- Disputa em andamento (`in_mediation`) não muda o pedido já `PAID`.
+- Não é lucro, saldo nem valor disponível para saque (sem taxas, prazos de liberação ou retenções).
+- `Order.paidAt`, `Order.createdAt` e `Cart.publishedAt` não têm índice. Com o volume atual não
+  importa; acima de dezenas de milhares de pedidos, vale uma migration aditiva com esses índices.
