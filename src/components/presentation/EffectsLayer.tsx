@@ -15,7 +15,7 @@ import type { CSSProperties } from "react";
 import type { EffectId, PresentationId } from "@/content/presentation/presets";
 import { Butterfly, LoosePetal, Sparkle } from "./decor";
 
-const PETALS: Record<PresentationId, [string, string]> = {
+const PETALS: Partial<Record<PresentationId, [string, string]>> = {
   "papel-luz": ["#f3d3d8", "#d99aa6"],
   romantico: ["#e8798f", "#a8304e"],
   noturno: ["#b0465f", "#6a1a30"],
@@ -23,7 +23,7 @@ const PETALS: Record<PresentationId, [string, string]> = {
   delicado: ["#efe4d2", "#cdb89a"],
 };
 
-const WINGS: Record<PresentationId, [string, string]> = {
+const WINGS: Partial<Record<PresentationId, [string, string]>> = {
   "papel-luz": ["#f6d8b8", "#d79a6a"],
   romantico: ["#f4b6c6", "#c04a6a"],
   noturno: ["#e9cf91", "#a77d3a"],
@@ -31,13 +31,29 @@ const WINGS: Record<PresentationId, [string, string]> = {
   delicado: ["#f1e6d2", "#b49a74"],
 };
 
-const SPARKS: Record<PresentationId, string> = {
+const SPARKS: Partial<Record<PresentationId, string>> = {
   "papel-luz": "#d8b46a",
   romantico: "#e2bd6e",
   noturno: "#f1dca8",
   floral: "#f2c66f",
   delicado: "#c2ab84",
 };
+
+/**
+ * Efeitos que esta camada sabe desenhar. Os demais ids de `EFFECT_IDS` (estrelas,
+ * neve, confete) estão reservados para os temas comemorativos e ainda não
+ * desenham nada; o teste de presets impede que um estilo `ready` os ofereça
+ * antes de existirem aqui.
+ */
+export const RENDERED_EFFECTS: readonly EffectId[] = ["none", "petalas", "borboletas", "brilho"];
+
+/**
+ * Cores por estilo. `Partial`: estilo registrado e ainda não desenhado usa as do
+ * Papel e Luz. O teste de presets exige cores próprias em todo estilo `ready`.
+ */
+export const EFFECT_COLOR_STYLES = (Object.keys(SPARKS) as PresentationId[]).filter(
+  (id) => PETALS[id] && WINGS[id],
+);
 
 /** [esquerda %, atraso s, duração s, giro graus, escala] */
 const PETAL_SPOTS: [number, number, number, number, number][] = [
@@ -77,25 +93,26 @@ export function EffectsLayer({
   /** Liga a animação (uma vez). Desligado, nada aparece. */
   play: boolean;
 }) {
-  if (effect === "none") return null;
+  // Sem efeito, ou efeito reservado que ainda não tem desenho: nada no HTML.
+  if (effect === "none" || !RENDERED_EFFECTS.includes(effect)) return null;
   return (
     <div className="ps-fx" data-effect={effect} data-play={play || undefined} aria-hidden="true">
       {effect === "petalas" &&
         PETAL_SPOTS.map((s, i) => (
           <span key={i} className="ps-fx__item ps-fx__petal" style={spot(s, i)}>
-            <LoosePetal uid={`${uid}-fx${i}`} colors={PETALS[style]} />
+            <LoosePetal uid={`${uid}-fx${i}`} colors={PETALS[style] ?? PETALS["papel-luz"]!} />
           </span>
         ))}
       {effect === "borboletas" &&
         BUTTERFLY_SPOTS.map((s, i) => (
           <span key={i} className="ps-fx__item ps-fx__butterfly" style={spot(s, i)}>
-            <Butterfly uid={`${uid}-bf${i}`} wings={WINGS[style]} />
+            <Butterfly uid={`${uid}-bf${i}`} wings={WINGS[style] ?? WINGS["papel-luz"]!} />
           </span>
         ))}
       {effect === "brilho" &&
         SPARK_SPOTS.map((s, i) => (
           <span key={i} className="ps-fx__item ps-fx__spark" style={spot(s, i)}>
-            <Sparkle color={SPARKS[style]} />
+            <Sparkle color={SPARKS[style] ?? SPARKS["papel-luz"]!} />
           </span>
         ))}
     </div>

@@ -13,7 +13,13 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { PRESENTATION_IDS, getPreset, type PresentationId } from "@/content/presentation/presets";
+import {
+  PRESENTATION_IDS,
+  getPreset,
+  openingMs,
+  type PresentationId,
+  type PresentationPreset,
+} from "@/content/presentation/presets";
 import type { LetterContent } from "@/components/letter/LetterSheet";
 
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }));
@@ -72,14 +78,16 @@ afterEach(() => {
 interface Options {
   letter?: LetterContent;
   style?: PresentationId;
+  /** Preset montado no teste (ex.: com `opening.ms` próprio). Vence `style`. */
+  preset?: PresentationPreset;
   preview?: boolean;
 }
 
-function element({ letter = LETTER, style = "romantico", preview = false }: Options = {}) {
+function element({ letter = LETTER, style = "romantico", preset, preview = false }: Options = {}) {
   return (
     <RecipientExperience
       letter={letter}
-      preset={getPreset(style)}
+      preset={preset ?? getPreset(style)}
       effect="petalas"
       scene={<div data-testid="scene" />}
       envelope={<div data-testid="envelope" />}
@@ -428,8 +436,63 @@ describe.each(PRESENTATION_IDS)("estilo %s", (style) => {
   it("abre e mostra a carta inteira", () => {
     render({ style });
     act(() => envelopeButton().click());
-    act(() => vi.advanceTimersByTime(2000));
+    act(() => vi.advanceTimersByTime(openingMs(getPreset(style)) + 100));
     expect(container.textContent).toContain("Mensagem inteira da carta");
+  });
+});
+
+describe("estilo e estado da abertura na raiz (D81)", () => {
+  const rootEl = () => container.querySelector<HTMLElement>(".ps.ps-page")!;
+
+  it.each(PRESENTATION_IDS)("a raiz diz o estilo (%s)", (style) => {
+    render({ style });
+    expect(rootEl().dataset.style).toBe(style);
+  });
+
+  it("data-stage acompanha a abertura: closed → opening → open", () => {
+    render();
+    expect(rootEl().dataset.stage).toBe("closed");
+    act(() => envelopeButton().click());
+    expect(rootEl().dataset.stage).toBe("opening");
+    // O palco continua com o `data-state` de sempre.
+    expect(container.querySelector('.ps-stage[data-state="opening"]')).not.toBeNull();
+    act(() => vi.advanceTimersByTime(1900));
+    expect(rootEl().dataset.stage).toBe("open");
+  });
+
+  it("com movimento reduzido, vai direto para open", () => {
+    reduced = true;
+    render();
+    act(() => envelopeButton().click());
+    expect(rootEl().dataset.stage).toBe("open");
+  });
+
+  it.each(["papel-luz", "romantico", "noturno", "floral", "delicado"] as const)(
+    "%s abre em 1900 ms, como antes",
+    (style) => {
+      render({ style });
+      act(() => envelopeButton().click());
+      act(() => vi.advanceTimersByTime(1899));
+      expect(rootEl().dataset.stage).toBe("opening");
+      act(() => vi.advanceTimersByTime(1));
+      expect(rootEl().dataset.stage).toBe("open");
+    },
+  );
+
+  it("um estilo com abertura própria espera o tempo dele", () => {
+    render({ preset: { ...getPreset("natal-laco"), opening: { ms: 2500 } } });
+    act(() => envelopeButton().click());
+    act(() => vi.advanceTimersByTime(1900));
+    expect(rootEl().dataset.stage).toBe("opening");
+    expect(container.querySelector(".ps-closed")).not.toBeNull();
+    act(() => vi.advanceTimersByTime(600));
+    expect(rootEl().dataset.stage).toBe("open");
+    expect(container.textContent).toContain("Mensagem inteira da carta");
+  });
+
+  it("HTML do servidor: estilo e estado fechado já na raiz", () => {
+    const html = renderToStaticMarkup(element({ style: "floral" }));
+    expect(html).toMatch(/^<div class="ps ps-page"[^>]* data-style="floral" data-stage="closed"/);
   });
 });
 

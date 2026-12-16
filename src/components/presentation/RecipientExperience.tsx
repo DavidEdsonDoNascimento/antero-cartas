@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import type { EffectId, PresentationPreset } from "@/content/presentation/presets";
+import { openingMs, type EffectId, type PresentationPreset } from "@/content/presentation/presets";
 import { LetterSheet, type LetterContent } from "@/components/letter/LetterSheet";
 import { OpenCardMusic } from "@/components/card/CardExperience";
 import { CardCreateInvite } from "@/components/card/CardCreateInvite";
@@ -12,9 +12,6 @@ import { MusicTag } from "./MusicTag";
 import { presetVars } from "./tokens";
 
 type Stage = "closed" | "opening" | "open";
-
-/** Tempo da abertura no CSS (`ps-letter-rise` termina em ≈1,85 s). */
-const OPENING_MS = 1900;
 
 function prefersReducedMotion(): boolean {
   return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -49,6 +46,10 @@ function isLowEndDevice(): boolean {
  *   legada): é o mesmo `onClick`, então o navegador a trata como iniciada pelo
  *   usuário, com mouse, toque ou teclado.
  * - Depois de abrir, o foco vai para o título da carta.
+ * - A raiz leva `data-style` (id do estilo) e `data-stage` (closed | opening |
+ *   open): é por eles que o CSS de um estilo pode reagir à abertura (a cena
+ *   chega pronta do servidor e não recebe o estado). A duração vem do estilo
+ *   (`openingMs`, 1900 ms nos estilos que não declaram a sua).
  * - `preview`: usado pelo editor ("Ver como vai abrir"): demonstração fiel da
  *   carta recebida — fotos passam sozinhas e a música toca depois do clique no
  *   envelope —, mas sem compartilhar, convite, flutuantes nem a contagem de
@@ -111,13 +112,15 @@ export function RecipientExperience({
       return;
     }
     setStage("opening");
-    timer.current = window.setTimeout(() => setStage("open"), OPENING_MS);
+    timer.current = window.setTimeout(() => setStage("open"), openingMs(preset));
   }
 
   return (
     <div
       className="ps ps-page"
       style={presetVars(preset)}
+      data-style={preset.id}
+      data-stage={stage}
       data-lowfx={lowFx || undefined}
       data-preview={preview || undefined}
     >

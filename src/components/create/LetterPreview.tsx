@@ -19,7 +19,7 @@ const PreviewScene = memo(function PreviewScene({ style }: { style: ReturnType<t
 export function LetterPreview({ cart }: { cart: Cart }) {
   const preset = getPreset(cart.presentation ?? presetForLegacyTheme(cart.theme));
   return (
-    <div className="ps ps-frame" style={presetVars(preset)} data-testid="letter-preview">
+    <div className="ps ps-frame" style={presetVars(preset)} data-style={preset.id} data-testid="letter-preview">
       <PreviewScene style={preset.id} />
       <div className="ps-frame__content">
         <LetterSheet letter={{ ...cart, title: effectiveTitle(cart) }} theme={preset.letter} preview />

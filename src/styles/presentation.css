@@ -709,7 +709,7 @@
   font-size: calc(7.2 * var(--u));
   line-height: 1;
   white-space: nowrap;
-  color: #5a1e33;
+  color: var(--ps-env-label, #5a1e33);
   opacity: 0.85;
 }
 
@@ -723,6 +723,16 @@
   transform-origin: 50% 0;
   filter: drop-shadow(0 calc(0.9 * var(--u)) calc(1.1 * var(--u)) rgba(52, 28, 38, 0.3));
   transform: scaleY(0);
+}
+
+/* Enfeite opcional sobre o envelope (`Envelope dressing`): depois da aba no DOM,
+   no mesmo z 6, logo fica acima dela e abaixo do lacre (7) e do botão do palco.
+   Nunca recebe toque. Nenhum estilo publicado usa (o elemento nem existe). */
+.ps-dressing {
+  position: absolute;
+  z-index: 6;
+  inset: 0;
+  pointer-events: none;
 }
 
 .ps-seal {

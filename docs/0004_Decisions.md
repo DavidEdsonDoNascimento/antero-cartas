@@ -953,3 +953,22 @@ Guia: `docs/0014_Gestao_de_Cartinhas.md`.
 - **Edições futuras:** rotas próprias do painel, núcleo de mutação extraído do `cartService` sem
   a autorização por token, elegibilidade inicial só para publicadas com acesso ativo, versão por
   `updatedAt` e auditoria sem conteúdo (docs/0014, seções 6 a 10).
+
+## D81 — Temas comemorativos como estilos do registro, liberados por `ready`
+Guia: `docs/0015_Temas_Comemorativos.md`.
+
+- **Por quê:** Natal ("Laço de Presente") e Ano-Novo ("Primeiro Amanhecer") precisam de
+  identidade própria sem mudar os cinco estilos publicados nem a aparência de cartas pagas.
+- **Arquitetura:** dois presets completos no registro de estilos (`natal-laco`,
+  `ano-novo-amanhecer`, ids imutáveis, no fim de `PRESENTATION_IDS`) e pontos de extensão
+  opcionais: enfeite sobre o envelope (`dressing`), `data-style`/`data-stage` na raiz,
+  `opening.ms`, tokens `shade`/`labelInk` e `group`. Descartados: temas independentes (duplicam
+  a abertura), variações dos componentes atuais (mexem no que está no ar) e camada de decoração
+  sobre os estilos atuais (exige mudar o modelo de dados e multiplica combinações).
+- **Liberação:** os ids sobem antes do visual, com `ready: false`. O editor só mostra estilos
+  prontos e o servidor recusa escolher um que não está pronto (`createDraft` e `updateDraft`);
+  reenviar o estilo que a carta já tem não conta como escolha. Leitura não depende de `ready`.
+- **Seletor:** ordem própria (`PICKER_ORDER`: Papel e Luz, Natal, Ano-Novo, demais), selo
+  discreto "Fim de ano", nenhuma etapa nova, nenhuma regra de calendário.
+- **Preservação:** HTML de cena, envelope e efeitos e as regras de CSS dos cinco estilos
+  travados por fixtures gravadas antes da mudança. Sem migration.
