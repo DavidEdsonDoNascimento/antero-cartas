@@ -51,7 +51,7 @@ export MERCADOPAGO_ACCESS_TOKEN="" MERCADOPAGO_WEBHOOK_SECRET="" NEXT_PUBLIC_MER
 export RESEND_API_KEY="" EMAIL_FROM="" EMAIL_TEST_TO=""
 export NEXT_PUBLIC_SENTRY_DSN="" SENTRY_DSN="" VERCEL_OIDC_TOKEN=""
 # Painel: os testes montam credenciais próprias, descartáveis; as reais nunca entram.
-export ADMIN_PASSWORD_HASH="" ADMIN_TOTP_SECRET=""
+export ADMIN_LOGIN_EMAIL="" ADMIN_PASSWORD_HASH="" ADMIN_TOTP_SECRET=""
 
 cd "$ROOT"
 node scripts/migrateDeploy.mjs

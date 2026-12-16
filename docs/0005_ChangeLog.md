@@ -1,5 +1,21 @@
 # 0005 — ChangeLog · Antero Cartas
 
+## [Não lançado] — Painel administrativo: login por e-mail e senha — 2026-12-17
+
+### Alterado
+- `/admin/login` passa a pedir e-mail e senha; o código do aplicativo autenticador (TOTP)
+  foi removido (D78, docs/0012). Sessões abertas com TOTP se encerram no deploy.
+- `pnpm admin:credentials` gera `ADMIN_LOGIN_EMAIL` e `ADMIN_PASSWORD_HASH`; sem QR Code.
+- Muitas falhas de muitos endereços geram alerta no log, sem bloqueio global; o limite
+  por endereço (5 em 15 min) continua.
+
+### Removido
+- Variável `ADMIN_TOTP_SECRET` (ignorada se presente) e dependência `otpauth`.
+
+### Banco
+- Migration `20261217120000_admin_email_password_auth`: `AdminSession.totpStep` opcional.
+  Só relaxa a restrição; nenhum dado muda.
+
 ## [Não lançado] — Painel administrativo: acesso (etapa 1) — 2026-12-16
 
 ### Adicionado

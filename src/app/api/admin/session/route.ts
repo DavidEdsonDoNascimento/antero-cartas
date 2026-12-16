@@ -16,7 +16,7 @@ function noStore(res: Response): Response {
 }
 
 /**
- * Login administrativo (senha + TOTP). A resposta nunca diz qual fator
+ * Login administrativo (e-mail + senha). A resposta nunca diz qual dos dois
  * falhou, e o token só sai no cabeçalho `Set-Cookie` (HttpOnly) — nunca no
  * corpo. Única rota de `/api/admin` que não exige sessão.
  */
@@ -27,12 +27,12 @@ export async function POST(req: Request): Promise<Response> {
 
     const parsed = adminLoginSchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) {
-      throw new ApiError("invalid", "Informe a senha e o código de 6 dígitos do aplicativo.");
+      throw new ApiError("invalid", "Informe o e-mail e a senha.");
     }
 
     const now = new Date();
     const result = await loginAdmin(
-      { password: parsed.data.password, code: parsed.data.code, ip: clientIpFromRequest(req) },
+      { email: parsed.data.email, password: parsed.data.password, ip: clientIpFromRequest(req) },
       now,
     );
     if (!result.ok) {
@@ -42,7 +42,7 @@ export async function POST(req: Request): Promise<Response> {
       if (result.reason === "blocked") {
         throw new ApiError("rate_limited", "Muitas tentativas. Aguarde alguns minutos e tente de novo.");
       }
-      throw new ApiError("unauthorized", "Senha ou código inválidos.");
+      throw new ApiError("unauthorized", "E-mail ou senha inválidos.");
     }
 
     const res = Response.json({ ok: true });

@@ -126,16 +126,13 @@ export type CardPaymentInput = z.infer<typeof cardPaymentSchema>;
 
 /**
  * Login do painel administrativo. Só limites de forma: a verificação real
- * (scrypt + TOTP) é do serviço. O teto da senha evita gastar scrypt com
- * corpos enormes; o código aceita espaços (os apps mostram "123 456").
+ * (e-mail + scrypt) é do serviço. O teto da senha evita gastar scrypt com
+ * corpos enormes.
  */
 export const adminLoginSchema = z
   .object({
+    email: z.string().trim().min(3).max(254),
     password: z.string().min(1).max(1024),
-    code: z
-      .string()
-      .transform((v) => v.replace(/\s+/g, ""))
-      .pipe(z.string().regex(/^\d{6}$/)),
   })
   .strict();
 

@@ -1,43 +1,59 @@
 # 0012 — Painel administrativo: acesso · Antero Cartas
 
-Etapa 1 do painel: só a autenticação. O painel fica em `/admin` e o login em
-`/admin/login`. Há **uma única conta**: sem cadastro, sem vários administradores,
-sem permissões e sem recuperação de senha por e-mail. A criação de cartinhas
-continua sem login.
+O painel fica em `/admin` e o login em `/admin/login`, com **e-mail e senha**. Há **uma
+única conta**: sem cadastro, sem vários administradores, sem permissões e sem recuperação
+de senha por e-mail. A criação de cartinhas continua sem login.
 
-Decisão: D77 (`docs/0004_Decisions.md`).
+Decisões: D77 (base da autenticação) e D78 (troca de senha + TOTP por e-mail + senha),
+em `docs/0004_Decisions.md`.
 
 ## 1. Como funciona
 
 | Item | Como é feito |
 |---|---|
-| Senha | hash scrypt (`node:crypto`, N=2^15, r=8, p=3) em `ADMIN_PASSWORD_HASH` |
-| Segundo fator | TOTP de aplicativo autenticador (RFC 6238, biblioteca `otpauth`), segredo em `ADMIN_TOTP_SECRET` |
+| Conta | e-mail em `ADMIN_LOGIN_EMAIL` (comparado sem diferenciar maiúsculas) e hash scrypt da senha (`node:crypto`, N=2^15, r=8, p=3) em `ADMIN_PASSWORD_HASH`. A senha em si não fica em lugar nenhum |
+| Resposta | e-mail errado e senha errada recebem a mesma mensagem ("E-mail ou senha inválidos.") e custam o mesmo tempo: a senha é sempre verificada, mesmo com o e-mail errado |
 | Sessão | token aleatório de 256 bits em cookie `HttpOnly`, `SameSite=Strict` e `Secure` em produção (`__Host-antero_admin`). O banco guarda só o SHA-256 dele (`AdminSession`) |
 | Expiração | 12 h no máximo; 2 h sem uso também encerram |
-| Tentativas | 5 falhas do mesmo cliente em 15 min bloqueiam aquele cliente. 5 falhas **com a senha correta** (código errado ou reutilizado), de qualquer origem, bloqueiam todo login por 15 min e geram um alerta no log, porque só quem conhece a senha consegue isso. Senha errada nunca bloqueia o painel para todos. As contagens ficam no banco. Antes delas, rajadas do mesmo cliente são cortadas em memória, e no máximo 2 verificações de senha rodam ao mesmo tempo |
-| Reutilização do código | cada código TOTP abre no máximo uma sessão; um código anterior ao último usado é recusado |
+| Tentativas | ver §1.1 |
 | Autorização | `requireAdminPage()` em toda página e `requireAdminApi(req)` em toda rota (`src/server/admin/guard.ts`). O layout não autoriza nada. `adminWiring.test.ts` falha se uma página ou rota esquecer a guarda |
 | CSRF | as mutações exigem `Origin` do próprio site (e `Sec-Fetch-Site: same-origin` quando o navegador o envia). O login só aceita JSON |
-| Auditoria | `AdminAuditLog`: `login_success`, `login_failed` (com o motivo), `login_blocked`, `logout`, `sessions_revoked`. Nunca grava senha, código, token, IP em claro ou conteúdo de cartinha. O cliente vira um HMAC do IP |
+| Auditoria | `AdminAuditLog`: `login_success`, `login_failed` (motivo `invalid_email`, `invalid_password` ou `invalid_email_and_password`), `login_blocked`, `logout`, `sessions_revoked`. Nunca grava senha, e-mail digitado, token, IP em claro ou conteúdo de cartinha. O cliente vira um HMAC do IP |
 | Privacidade | `/admin` e `/api/admin` saem com `X-Robots-Tag: noindex`, ficam bloqueados no `robots.txt` e fora do sitemap. O analytics descarta pageviews de `/admin` e as respostas são `no-store` |
 | Sem configuração | se uma das variáveis faltar ou for inválida, o painel fica desligado: o login responde "Acesso indisponível" e nenhuma sessão vale. O resto do site não é afetado |
 
+### 1.1 Proteção contra tentativas
+
+| Camada | Regra |
+|---|---|
+| Rajada | 10 tentativas por minuto por cliente, em memória, antes de qualquer acesso ao banco |
+| Por cliente | 5 falhas em 15 min bloqueiam **aquele cliente** (IP; IPv6 por /64) por 15 min. Contagem no banco: vale entre reinícios. Um cliente só bloqueia a si mesmo |
+| Ataque distribuído | com **30 ou mais falhas no total** em 15 min, o servidor registra `[admin] ALERTA` no log (no máximo um a cada 15 min). **Não bloqueia ninguém**: o primeiro acesso e um computador novo continuam entrando com e-mail e senha corretos |
+| Sobrecarga | no máximo 2 verificações de senha ao mesmo tempo (scrypt usa 32 MiB e o pool de threads do Node). Acima disso a tentativa é recusada sem calcular nada; o site público não fica lento |
+
+Tentativas recusadas por bloqueio não contam como falha: insistir não prolonga o bloqueio.
+Não existe bloqueio global: falhas vindas de muitos endereços trancariam o painel para o
+administrador, e um atacante conseguiria isso facilmente. O risco que sobra está em §9.
+
 Arquivos: `src/server/admin/*`, `src/app/admin/*`, `src/app/api/admin/*`,
-`src/components/admin/*`, `scripts/adminCredentials.ts` e a migration
-`prisma/migrations/20261216120000_admin_auth_foundation`.
+`src/components/admin/*`, `scripts/adminCredentials.ts` e as migrations
+`prisma/migrations/20261216120000_admin_auth_foundation` e
+`prisma/migrations/20261217120000_admin_email_password_auth`.
 
 ## 2. Variáveis de ambiente
 
 | Variável | Onde | Conteúdo |
 |---|---|---|
+| `ADMIN_LOGIN_EMAIL` | runtime do servidor | e-mail da conta (só identifica; não recebe mensagens) |
 | `ADMIN_PASSWORD_HASH` | runtime do servidor | `scrypt:<log2N>:<r>:<p>:<sal>:<hash>` (sem `$`, seguro para `.env`) |
-| `ADMIN_TOTP_SECRET` | runtime do servidor | segredo base32 de 32 caracteres (160 bits) |
 
-As duas são **segredos de runtime**. Nunca use o prefixo `NEXT_PUBLIC_`, nunca as passe
-como argumento de build (o `Dockerfile` não as recebe) e nunca as versione. Nenhuma das
-duas é a senha em si: o hash não se reverte, mas o segredo TOTP gera códigos válidos e deve
-ser tratado como senha.
+As duas são **variáveis de runtime**. Nunca use o prefixo `NEXT_PUBLIC_`, nunca as passe como
+argumento de build (o `Dockerfile` não as recebe) e nunca as versione. O hash não se reverte,
+mas trate-o como segredo: com ele, um atacante pode testar senhas offline, sem limite de
+tentativas. O e-mail não é segredo forte, mas também não deve aparecer em lugar público.
+
+`ADMIN_TOTP_SECRET` (etapa 1) **não é mais lida**. Se continuar no ambiente, o servidor só
+avisa uma vez no log, sem o valor. Remova-a.
 
 ## 3. Gerar as credenciais (localmente)
 
@@ -45,27 +61,24 @@ ser tratado como senha.
 pnpm admin:credentials
 ```
 
-1. Digite a senha duas vezes; ela não aparece na tela. São pelo menos 16 caracteres: use uma
+1. Digite o e-mail da conta.
+2. Digite a senha duas vezes; ela não aparece na tela. São pelo menos 16 caracteres: use uma
    frase-senha ou o gerador do seu gerenciador de senhas.
-2. Escaneie o QR Code no aplicativo autenticador (Google Authenticator, Microsoft
-   Authenticator, 1Password, Aegis, Bitwarden…). Sem câmera, cadastre a chave mostrada
-   abaixo do QR, tipo "baseado em tempo".
-3. Digite o código que o aplicativo mostra, para confirmar o cadastro.
-4. Copie as duas linhas `ADMIN_…=` que o comando imprime para o ambiente do servidor.
+3. Copie as duas linhas `ADMIN_…=` que o comando imprime para o ambiente do servidor.
 
-Nada é gravado em arquivo, enviado pela rede ou registrado em log. Não cole as linhas em chat,
-issue, PR ou commit. Opções: `--password-only` troca só a senha, `--totp-only` troca só o
-autenticador, e `--password-stdin` lê a senha da entrada padrão quando não há terminal.
+A senha nunca é impressa nem gravada; só sai o hash. Nada é escrito em arquivo, enviado pela
+rede ou registrado em log. Não cole as linhas em chat, issue, PR ou commit. Opções:
+`--password-only` troca só a senha, `--email <e-mail>` evita a pergunta, e `--password-stdin`
+lê a senha da entrada padrão quando não há terminal.
 
-Guarde a senha no gerenciador. Se o aplicativo oferecer, guarde também um backup do
-autenticador (ou a chave em texto, no gerenciador), separado da senha.
+Guarde o e-mail e a senha no gerenciador de senhas.
 
 ## 4. Desenvolvimento local
 
 ```bash
 pnpm admin:credentials          # gere credenciais SÓ para o ambiente local
 # cole as duas linhas em .env.local (ignorado pelo git)
-pnpm db:migrate                 # aplica a migration no banco local
+pnpm db:migrate                 # aplica as migrations no banco local
 pnpm dev
 # http://localhost:3000/admin  → redireciona para /admin/login
 ```
@@ -77,11 +90,12 @@ diferentes (o login responderia "Origem da requisição não permitida").
 Em `next dev`/`APP_ENV=local` o cookie se chama `antero_admin` e não é `Secure`. O Chrome
 aceita cookie `Secure` em `http://localhost`, mas isso não é garantido em todo navegador nem
 ao acessar por um IP da rede em `http`. Em produção (`APP_ENV=production`) o cookie é sempre
-`Secure` com o prefixo `__Host-`. No ambiente local em
-contêiner (`compose.local.yaml`) as duas variáveis passam de `.env` ou do shell para o app:
+`Secure` com o prefixo `__Host-`. No ambiente
+local em contêiner (`compose.local.yaml`) as duas variáveis passam de `.env` ou do shell
+para o app:
 
 ```bash
-ADMIN_PASSWORD_HASH='…' ADMIN_TOTP_SECRET='…' docker compose -f compose.local.yaml up -d --build
+ADMIN_LOGIN_EMAIL='…' ADMIN_PASSWORD_HASH='…' docker compose -f compose.local.yaml up -d --build
 # http://localhost:3100/admin
 ```
 
@@ -89,16 +103,16 @@ Use credenciais diferentes das de produção em todo ambiente que não seja prod
 
 ## 5. Uso
 
-- **Entrar:** `/admin/login`, senha e código do aplicativo. Cada código vale uma vez; se o
-  login falhar, espere o próximo código.
+- **Entrar:** `/admin/login`, e-mail e senha.
 - **Sair:** o botão "Sair" em `/admin` revoga a sessão no banco e apaga o cookie.
 - **Encerrar todas as sessões:** botão "Encerrar todas as sessões" em `/admin`. Use se
   entrou num computador de terceiros. Encerra inclusive a atual.
 - **Bloqueado ("Muitas tentativas")**: espere 15 minutos. Tentar de novo durante o bloqueio
-  não o prolonga.
-- **Alerta no log** `[admin] ALERTA: … senha administrativa CORRETA e código inválido`: se não
-  foi você errando o código, a senha vazou. Troque as credenciais (§7). O bloqueio ainda
-  dura até 15 min depois da troca.
+  não o prolonga. O bloqueio vale só para o endereço que errou.
+- **Alerta no log** `[admin] ALERTA: … tentativas de login inválidas em 15 min`: alguém está
+  testando senhas, provavelmente de muitos endereços. Nada é bloqueado e você continua
+  entrando normalmente. Confira se a senha é longa e única; se houver qualquer dúvida,
+  troque-a (§7). Se o alerta se repetir, considere o filtro no Traefik (§9).
 - **Link de fora** (e-mail, chat) para `/admin` abre o login mesmo com sessão ativa: o cookie
   `SameSite=Strict` não vai em navegação vinda de outro site. Recarregar a página resolve.
 
@@ -106,7 +120,7 @@ Use credenciais diferentes das de produção em todo ambiente que não seja prod
 
 Qualquer uma destas formas funciona sozinha:
 
-1. **Trocar uma das credenciais** no ambiente do servidor e reiniciar a aplicação. Cada sessão
+1. **Trocar o e-mail ou a senha** no ambiente do servidor e reiniciar a aplicação. Cada sessão
    guarda uma impressão das credenciais vigentes, então todas deixam de valer na hora, sem
    script.
 2. **SQL**, no banco do ambiente, por quem já tem acesso a ele:
@@ -116,57 +130,90 @@ Qualquer uma destas formas funciona sozinha:
    WHERE "revokedAt" IS NULL;
    ```
 
-Sessões não são apagadas, só revogadas. A linha mais recente é o que impede reutilizar um
-código TOTP antigo.
+Sessões não são apagadas, só revogadas: o histórico fica para auditoria.
 
-## 7. Perdi o celular / o autenticador
+## 7. Recuperar o acesso (esqueci a senha / a senha pode ter vazado)
 
 Não há recuperação por e-mail, de propósito. Quem administra o servidor recupera o acesso:
 
-1. Num computador confiável: `pnpm admin:credentials --totp-only`, e cadastre o novo QR no
-   novo aparelho.
-2. Troque `ADMIN_TOTP_SECRET` no ambiente do servidor e reinicie a aplicação. O segredo antigo
-   deixa de valer e todas as sessões abertas se encerram, inclusive uma que esteja no aparelho
-   perdido.
-3. Se a senha também pode ter vazado, gere as duas (`pnpm admin:credentials`) e troque as duas.
-
-Esqueceu a senha: o mesmo caminho com `--password-only`.
+1. Num computador confiável: `pnpm admin:credentials --password-only` (ou sem a opção, para
+   trocar também o e-mail).
+2. No Coolify, substitua `ADMIN_PASSWORD_HASH` (e `ADMIN_LOGIN_EMAIL`, se mudou) e reinicie a
+   aplicação. A senha antiga deixa de valer e todas as sessões abertas se encerram.
+3. Entre com a senha nova.
 
 ## 8. Produção (Coolify)
 
-1. **Migration:** `20261216120000_admin_auth_foundation` só **cria** duas tabelas novas
-   (`AdminSession`, `AdminAuditLog`). Não altera tabela existente e não tem backfill. Ela
-   entra pelo caminho normal do contêiner (`MIGRATE_ON_START`, D68), no deploy autorizado.
-   Não rode à mão.
-2. **Variáveis:** no Coolify, aplicação → *Environment Variables*, crie `ADMIN_PASSWORD_HASH`
-   e `ADMIN_TOTP_SECRET` com os valores gerados localmente. Desmarque *Build Variable*: são só
-   de runtime. Não marque nada que as exponha em log.
-3. **Ordem segura:** o deploy pode ir antes das variáveis. Sem elas, o painel fica
-   "Acesso indisponível" e o site segue normal. Depois de criá-las, reinicie a aplicação.
-4. **Verificar:** abra `https://<domínio>/admin` (deve ir para o login), entre, confira o
-   cookie `__Host-antero_admin` (HttpOnly, Secure, SameSite=Strict) nas ferramentas do
-   navegador e clique em "Sair".
-5. **IP do cliente:** o limite por cliente usa só o último endereço de `X-Forwarded-For`, o que
-   o Traefik acrescenta: o endereço que abriu a conexão com ele. O que o cliente escreve antes
-   disso é ignorado, e `X-Real-IP` não é lido. IPv6 conta por /64. Duas premissas:
-   - o DNS na Cloudflare está em **"DNS only"** (conferido em 2026-12-16: a resposta vem
-     direto do servidor, sem `cf-ray`). Se a nuvem laranja for ligada, todos os acessos passam a chegar com IPs da
-     Cloudflare e o limite por cliente perde a precisão. Ele bloqueia mais cedo, nunca
-     permite mais tentativas, mas aí um terceiro poderia bloquear o seu acesso por 15 min;
-   - a aplicação **não tem porta publicada** no host e só é alcançada pelo Traefik. **Ainda não
-     conferido:** verifique no Coolify que *Ports Mappings* está vazio. Com porta direta, o
-     `X-Forwarded-For` seria escrito pelo cliente.
+### 8.1 Migração do login com TOTP para e-mail + senha (uma vez)
 
-## 9. Limitações conhecidas (etapa 1)
+1. **Migration** `20261217120000_admin_email_password_auth`: só torna opcional a coluna
+   `AdminSession.totpStep` (`DROP NOT NULL`). Não apaga nem reescreve dados, é instantânea e
+   não toca em cartinhas, pedidos ou pagamentos. Entra pelo caminho normal do contêiner
+   (`MIGRATE_ON_START`, D68) no deploy autorizado. Não rode à mão.
+2. **Antes do deploy**, no Coolify (aplicação → *Environment Variables*):
+   - crie `ADMIN_LOGIN_EMAIL` com o e-mail escolhido;
+   - mantenha `ADMIN_PASSWORD_HASH` (a mesma senha continua valendo) ou troque-a por uma nova
+     (`pnpm admin:credentials`);
+   - desmarque *Build Variable* nas duas: são só de runtime.
 
+   A imagem atual ignora `ADMIN_LOGIN_EMAIL`, então criá-la antes não muda nada até o deploy.
+3. **Deploy** (merge na `master`). Ao subir a imagem nova:
+   - toda sessão aberta com TOTP deixa de valer (a impressão das credenciais mudou de
+     versão); é preciso entrar de novo, com e-mail e senha;
+   - se `ADMIN_LOGIN_EMAIL` faltar, o painel fica "Acesso indisponível" e o site segue normal.
+     Crie a variável e reinicie.
+4. **Depois de confirmar o login novo**, apague `ADMIN_TOTP_SECRET` do Coolify e remova a
+   conta "Antero Cartas" do aplicativo autenticador. Até lá, a variável é ignorada.
+5. **Rollback:** a imagem anterior funciona com o banco migrado (testado: o client dela lê
+   as linhas novas com `totpStep` vazio e cria sessões normalmente), desde que
+   `ADMIN_TOTP_SECRET` exista. Por isso, só apague a variável depois do passo 4. Enquanto
+   houver sessões sem passo TOTP, a imagem anterior só impede reutilizar o **mesmo** código,
+   não um código anterior ainda dentro da janela de 30 s: aceitável num rollback curto.
+
+### 8.2 Verificar
+
+Abra `https://<domínio>/admin` (deve ir para o login), entre, confira nas ferramentas do
+navegador o cookie `__Host-antero_admin` (HttpOnly, Secure, SameSite=Strict) e clique em
+"Sair".
+
+### 8.3 IP do cliente
+
+O limite por cliente usa só o último endereço de `X-Forwarded-For`, o que o Traefik
+acrescenta: o endereço que abriu a conexão com ele. O que o cliente escreve antes disso é
+ignorado, e `X-Real-IP` não é lido. IPv6 conta por /64. Duas premissas:
+
+- o DNS na Cloudflare está em **"DNS only"** (conferido em 2026-12-16: a resposta vem direto
+  do servidor, sem `cf-ray`). Se a nuvem laranja for ligada, todos os acessos passam a chegar
+  com IPs da Cloudflare e o limite por cliente perde a precisão: bloqueia mais cedo, nunca
+  permite mais tentativas, mas aí um terceiro poderia bloquear o seu acesso por 15 min;
+- a aplicação **não tem porta publicada** no host e só é alcançada pelo Traefik. **Ainda não
+  conferido:** verifique no Coolify que *Ports Mappings* está vazio. Com porta direta, o
+  `X-Forwarded-For` seria escrito pelo cliente.
+
+## 9. Riscos e limitações conhecidas
+
+- **Sem segundo fator** (D78). A segurança da conta depende de uma senha longa, única e
+  guardada só no gerenciador. Quem obtiver a senha (vazamento, phishing, gerenciador
+  comprometido, computador com keylogger) entra sem mais nenhuma barreira. O alerta de
+  ataque não detecta um login feito com a senha correta.
+- O e-mail é um identificador conhecido, não um segredo: na prática, quem ataca precisa
+  adivinhar só a senha. Com 16+ caracteres aleatórios e os limites acima, adivinhar online é
+  inviável; o risco real é a senha sair de outro lugar.
 - Conta única. Se as credenciais vazarem, a resposta é trocá-las (§7); não há como
   desabilitar uma pessoa específica.
-- Quem tem a senha (vazada) consegue bloquear o login por 15 min, renováveis. É intencional:
-  o alerta avisa, e trocar as credenciais encerra o problema.
-- Como no máximo 2 senhas são verificadas ao mesmo tempo, um ataque distribuído por muitos
-  endereços (da ordem de 2 mil, pela medição local) pode manter as duas vagas ocupadas e fazer
-  o seu login responder "Muitas tentativas" enquanto durar. O site público não é afetado, e
-  sessões já abertas continuam funcionando.
+- **Ataque distribuído (risco residual).** Cada endereço tem 5 tentativas a cada 15 min, mas
+  não há limite global. Com muitos endereços, o atacante faz mais palpites. Exemplo: 1.000
+  IPs dão ~20 mil por hora; mais que isso esbarra no teto de 2 verificações simultâneas
+  (~12 por segundo). Contra uma senha aleatória de 16+ caracteres isso não chega perto; contra
+  uma senha fraca ou reutilizada, chega. O alerta avisa, mas não impede. Se o alerta aparecer
+  com frequência, o próximo passo é filtrar na borda, sem mudar a aplicação: um middleware
+  do Traefik no Coolify para `/admin` e `/api/admin` — `ipAllowList` (só os IPs do
+  administrador, se forem estáveis), `rateLimit` por IP ou `basicAuth` como porta extra.
+  CAPTCHA, Redis ou serviço externo não foram adotados.
+- Como no máximo 2 senhas são verificadas ao mesmo tempo, um ataque com muitos endereços pode
+  ocupar as duas vagas e fazer o seu login responder "Muitas tentativas" de vez em quando
+  enquanto durar (tentar de novo costuma passar). O site público não é afetado, e sessões já
+  abertas continuam funcionando.
 - Tentativas recusadas por bloqueio também são registradas: um ataque contínuo faz
   `AdminAuditLog` crescer.
 - Quem compartilha o IP com você (mesma rede ou CGNAT de operadora) e erra 5 vezes bloqueia

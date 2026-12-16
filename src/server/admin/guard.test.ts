@@ -27,7 +27,6 @@ vi.mock("@/server/admin/session", async (importOriginal) => ({
 }));
 
 const { hashAdminPassword } = await import("@/server/admin/password");
-const { generateTotpSecret } = await import("@/server/admin/totp");
 const { requireAdminPage, requireAdminApi } = await import("@/server/admin/guard");
 
 /** Procura um componente na árvore de elementos devolvida por um Server Component. */
@@ -48,7 +47,7 @@ const SESSION = {
 beforeEach(async () => {
   vi.stubEnv("APP_ENV", "local");
   vi.stubEnv("ADMIN_PASSWORD_HASH", await hashAdminPassword("frase-senha de teste longa", { log2N: 14, r: 8, p: 1 }));
-  vi.stubEnv("ADMIN_TOTP_SECRET", generateTotpSecret());
+  vi.stubEnv("ADMIN_LOGIN_EMAIL", "admin@exemplo.test");
 });
 
 afterEach(() => {
@@ -78,7 +77,7 @@ describe("requireAdminPage", () => {
 
   it("admin não configurado: redireciona sem nem consultar sessão", async () => {
     vi.stubEnv("ADMIN_PASSWORD_HASH", "");
-    vi.stubEnv("ADMIN_TOTP_SECRET", "");
+    vi.stubEnv("ADMIN_LOGIN_EMAIL", "");
     cookieStore.set("antero_admin", "y".repeat(43));
     await expect(requireAdminPage()).rejects.toThrow("NEXT_REDIRECT:/admin/login");
     expect(validateMock).not.toHaveBeenCalled();
@@ -108,7 +107,7 @@ describe("requireAdminApi", () => {
   });
 
   it("admin não configurado: 401 mesmo com cookie", async () => {
-    vi.stubEnv("ADMIN_TOTP_SECRET", "");
+    vi.stubEnv("ADMIN_LOGIN_EMAIL", "");
     const err = await requireAdminApi(req(`antero_admin=${"y".repeat(43)}`)).catch((e) => e);
     expect(err.status).toBe(401);
     expect(validateMock).not.toHaveBeenCalled();
@@ -129,7 +128,7 @@ describe("páginas", () => {
 
   it("/admin/login com o admin desligado: mostra indisponível, sem formulário", async () => {
     vi.stubEnv("ADMIN_PASSWORD_HASH", "");
-    vi.stubEnv("ADMIN_TOTP_SECRET", "");
+    vi.stubEnv("ADMIN_LOGIN_EMAIL", "");
     const { default: AdminLoginPage } = await import("@/app/admin/login/page");
     const { AdminLoginForm } = await import("@/components/admin/AdminLoginForm");
     const element = await AdminLoginPage();

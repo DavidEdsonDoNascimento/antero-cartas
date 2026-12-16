@@ -1,7 +1,7 @@
 /**
  * Rotas de sessão do painel com o serviço simulado (sem banco): CSRF,
- * validação, respostas que não revelam o fator errado, cookie HttpOnly e
- * nenhum dado sem sessão. O fluxo real está em `adminAuth.integration.test.ts`.
+ * validação, respostas que não revelam qual campo estava errado, cookies
+ * HttpOnly e nenhum dado sem sessão. O fluxo real está em `adminAuth.integration.test.ts`.
  */
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { ApiError } from "@/server/errors";
@@ -51,24 +51,29 @@ describe("POST /api/admin/session (login)", () => {
       sessionId: "s1",
       expiresAt: new Date(Date.now() + 3600_000),
     });
-    const res = await login({ password: "senha", code: "123 456" });
+    const res = await login({ email: " Admin@Exemplo.test ", password: "senha" });
 
     expect(res.status).toBe(200);
-    const text = await res.text();
-    expect(text).not.toContain("T".repeat(43));
-    const cookie = res.headers.get("set-cookie")!;
-    expect(cookie).toContain(`antero_admin=${"T".repeat(43)}`);
-    expect(cookie).toContain("HttpOnly");
-    expect(cookie).toContain("SameSite=Strict");
+    expect(await res.text()).not.toContain("T".repeat(43));
+    const cookies = res.headers.getSetCookie();
+    expect(cookies).toHaveLength(1);
+    expect(cookies[0]).toContain(`antero_admin=${"T".repeat(43)}`);
+    expect(cookies[0]).toContain("HttpOnly");
+    expect(cookies[0]).toContain("SameSite=Strict");
+    expect(cookies[0]).toContain("Path=/");
     expect(res.headers.get("cache-control")).toBe("no-store");
-    // Código com espaço é normalizado antes de chegar ao serviço.
-    expect(vi.mocked(loginAdmin).mock.calls[0][0]).toMatchObject({ code: "123456" });
+    // Espaços nas pontas do e-mail são removidos antes de chegar ao serviço.
+    expect(vi.mocked(loginAdmin).mock.calls[0][0]).toEqual({
+      email: "Admin@Exemplo.test",
+      password: "senha",
+      ip: null,
+    });
   });
 
-  it("senha errada e TOTP errado recebem exatamente a mesma resposta", async () => {
+  it("e-mail errado e senha errada recebem exatamente a mesma resposta", async () => {
     vi.mocked(loginAdmin).mockResolvedValue({ ok: false, reason: "invalid" });
-    const a = await login({ password: "errada", code: "123456" });
-    const b = await login({ password: "certa", code: "000000" });
+    const a = await login({ email: "admin@exemplo.test", password: "errada" });
+    const b = await login({ email: "outro@exemplo.test", password: "certa" });
     expect(a.status).toBe(401);
     expect(b.status).toBe(401);
     expect(await a.json()).toEqual(await b.json());
@@ -77,24 +82,26 @@ describe("POST /api/admin/session (login)", () => {
 
   it("muitas tentativas: 429", async () => {
     vi.mocked(loginAdmin).mockResolvedValue({ ok: false, reason: "blocked" });
-    const res = await login({ password: "x", code: "123456" });
+    const res = await login({ email: "a@b.co", password: "x" });
     expect(res.status).toBe(429);
   });
 
   it("admin não configurado: 503, sem cookie", async () => {
     vi.mocked(loginAdmin).mockResolvedValue({ ok: false, reason: "unconfigured" });
-    const res = await login({ password: "x", code: "123456" });
+    const res = await login({ email: "a@b.co", password: "x" });
     expect(res.status).toBe(503);
     expect((await res.json()).error.code).toBe("admin_disabled");
     expect(res.headers.get("set-cookie")).toBeNull();
   });
 
   it.each([
-    ["sem código", { password: "x" }],
-    ["código curto", { password: "x", code: "12345" }],
-    ["código com letras", { password: "x", code: "12a456" }],
-    ["campo extra", { password: "x", code: "123456", admin: true }],
-    ["senha enorme", { password: "x".repeat(1025), code: "123456" }],
+    ["sem e-mail", { password: "x" }],
+    ["sem senha", { email: "a@b.co" }],
+    ["senha vazia", { email: "a@b.co", password: "" }],
+    ["e-mail enorme", { email: `${"a".repeat(250)}@b.co`, password: "x" }],
+    ["campo extra", { email: "a@b.co", password: "x", admin: true }],
+    ["código TOTP antigo", { email: "a@b.co", password: "x", code: "123456" }],
+    ["senha enorme", { email: "a@b.co", password: "x".repeat(1025) }],
   ])("corpo inválido (%s): 400 sem chamar o serviço", async (_label, body) => {
     const res = await login(body);
     expect(res.status).toBe(400);
@@ -102,16 +109,16 @@ describe("POST /api/admin/session (login)", () => {
   });
 
   it("CSRF: outra origem, sem Origin ou formulário de outro site são recusados antes do serviço", async () => {
-    expect((await login({ password: "x", code: "123456" }, { origin: "https://evil.example" })).status).toBe(403);
-    expect((await login({ password: "x", code: "123456" }, {})).status).toBe(403);
+    expect((await login({ email: "a@b.co", password: "x" }, { origin: "https://evil.example" })).status).toBe(403);
+    expect((await login({ email: "a@b.co", password: "x" }, {})).status).toBe(403);
     expect(
-      (await login({ password: "x", code: "123456" }, { origin: SITE, "sec-fetch-site": "cross-site" })).status,
+      (await login({ email: "a@b.co", password: "x" }, { origin: SITE, "sec-fetch-site": "cross-site" })).status,
     ).toBe(403);
     const form = await sessionRoute.POST(
       new Request(`${SITE}/api/admin/session`, {
         method: "POST",
         headers: { origin: SITE, "content-type": "application/x-www-form-urlencoded" },
-        body: "password=x&code=123456",
+        body: "email=a%40b.co&password=x",
       }),
     );
     expect(form.status).toBe(400);
@@ -120,7 +127,7 @@ describe("POST /api/admin/session (login)", () => {
 
   it("manutenção: 503 antes de qualquer verificação", async () => {
     vi.stubEnv("MAINTENANCE_MODE", "true");
-    const res = await login({ password: "x", code: "123456" });
+    const res = await login({ email: "a@b.co", password: "x" });
     expect(res.status).toBe(503);
     expect(loginAdmin).not.toHaveBeenCalled();
   });

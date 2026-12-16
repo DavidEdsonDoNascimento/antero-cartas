@@ -1,52 +1,54 @@
 import { prisma } from "@/lib/db";
 import { createInMemoryRateLimiter } from "@/lib/rateLimit";
-import { Prisma } from "@/generated/prisma/client";
-import { deriveClientKey, getAdminConfig, type AdminConfig } from "@/server/admin/config";
+import {
+  adminEmailMatches,
+  deriveClientKey,
+  getAdminConfig,
+  type AdminConfig,
+} from "@/server/admin/config";
 import { recordAdminAudit, type LoginFailureReason } from "@/server/admin/audit";
 import { verifyAdminPassword } from "@/server/admin/password";
-import { matchTotpStep } from "@/server/admin/totp";
 import { createAdminSession, revokeAdminSession, revokeAllAdminSessions } from "@/server/admin/session";
 
 /**
- * Proteção contra tentativas repetidas, em camadas:
+ * Proteção contra tentativas repetidas, em camadas (docs/0012, D78):
  *
- * 1. **Por cliente, no banco** (`AdminAuditLog`, vale entre reinícios): 5
- *    falhas de qualquer tipo em 15 min bloqueiam aquele cliente (HMAC do IP,
- *    IPv6 por /64 — ver `clientIpFromRequest`).
- * 2. **Global, só com a senha correta**: 5 falhas em 15 min em que a senha
- *    estava CERTA e o código errado (ou reutilizado) bloqueiam qualquer login.
- *    Só quem conhece a senha consegue disparar isto — um terceiro sem ela não
- *    tranca o administrador para fora. Disparou: é sinal de senha vazada, o
- *    servidor registra um alerta e a saída é trocar as credenciais (docs/0012).
- *    Não existe bloqueio global por senha errada: era trivial de explorar
- *    (bastavam alguns IPs para trancar o painel indefinidamente), e o que
- *    protege a senha é o tamanho dela (≥ 16 caracteres) + scrypt.
- * 3. **Por cliente, em memória** (`src/lib/rateLimit.ts`, por instância):
- *    corta rajadas antes de qualquer consulta ou escrita no banco.
+ * 1. **Por cliente, em memória** (`src/lib/rateLimit.ts`, por instância):
+ *    10 tentativas/min cortam rajadas antes de qualquer consulta ao banco.
+ * 2. **Por cliente, no banco** (`AdminAuditLog`, vale entre reinícios): 5
+ *    falhas em 15 min bloqueiam aquele cliente (HMAC do IP, IPv6 por /64 —
+ *    ver `clientIpFromRequest`). Um cliente só bloqueia a si mesmo.
+ * 3. **Ataque distribuído: só alerta.** Com 30 ou mais falhas no total em
+ *    15 min, o servidor registra um alerta no log (no máximo um por janela),
+ *    sem bloquear ninguém. Não há bloqueio global: senhas erradas vindas de
+ *    vários endereços trancariam o painel para o administrador, inclusive no
+ *    primeiro acesso ou num computador novo. Contra muitos endereços, o que
+ *    protege é a senha (≥ 16 caracteres + scrypt) somada aos limites 1, 2 e 4;
+ *    um filtro na borda (Traefik) fica como reforço futuro (docs/0012 §9).
  * 4. **Teto de verificações simultâneas**: scrypt usa 32 MiB e roda no pool
- *    de threads do Node, o mesmo que lê as fotos do disco. Uma rajada de logins
- *    deixaria o site público lento; acima do teto, a tentativa é recusada sem
- *    calcular nada.
+ *    de threads do Node, o mesmo que lê as fotos do disco. Acima do teto, a
+ *    tentativa é recusada sem calcular nada, e o site público não fica lento.
  *
  * Tentativas recusadas por bloqueio não contam como falha: o bloqueio termina
  * 15 minutos depois das falhas, e insistir durante ele não o prolonga.
  */
 export const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 export const LOGIN_MAX_FAILURES_PER_CLIENT = 5;
-export const LOGIN_MAX_PASSWORD_CONFIRMED_FAILURES = 5;
+export const LOGIN_ATTACK_THRESHOLD = 30;
 const LOGIN_REQUESTS_PER_MINUTE = 10;
 const MAX_CONCURRENT_VERIFICATIONS = 2;
-
-/** Falhas em que a senha conferiu — só quem a conhece produz estas. */
-const PASSWORD_CONFIRMED_REASONS: LoginFailureReason[] = ["invalid_totp", "totp_reused"];
+/** Alerta de ataque no log: no máximo um por janela, por instância. */
+const ATTACK_ALERT_INTERVAL_MS = LOGIN_WINDOW_MS;
 
 let requestLimiter = createInMemoryRateLimiter(LOGIN_REQUESTS_PER_MINUTE, 60_000);
 let verificationsInFlight = 0;
+let lastAttackAlertAt = 0;
 
-/** Só para testes: zera o limitador em memória entre cenários. */
+/** Só para testes: zera os limites em memória entre cenários. */
 export function resetAdminLoginMemoryLimits(): void {
   requestLimiter = createInMemoryRateLimiter(LOGIN_REQUESTS_PER_MINUTE, 60_000);
   verificationsInFlight = 0;
+  lastAttackAlertAt = 0;
 }
 
 export type AdminLoginResult =
@@ -54,56 +56,42 @@ export type AdminLoginResult =
   | { ok: false; reason: "unconfigured" | "blocked" | "invalid" };
 
 export interface AdminLoginInput {
+  email: string;
   password: string;
-  code: string;
   /** IP do cliente como visto pelo servidor (vira HMAC antes de ser gravado). */
   ip: string | null;
 }
 
-function countPasswordConfirmedFailures(since: Date): Promise<number> {
-  return prisma.adminAuditLog.count({
-    where: {
-      action: "login_failed",
-      createdAt: { gt: since },
-      OR: PASSWORD_CONFIRMED_REASONS.map((reason) => ({ metadata: { path: ["reason"], equals: reason } })),
-    },
+/** Bloqueio só por cliente: um cliente nunca bloqueia outro. */
+async function isClientBlocked(clientKey: string, now: Date): Promise<boolean> {
+  const failures = await prisma.adminAuditLog.count({
+    where: { action: "login_failed", clientKey, createdAt: { gt: new Date(now.getTime() - LOGIN_WINDOW_MS) } },
   });
+  return failures >= LOGIN_MAX_FAILURES_PER_CLIENT;
 }
 
-async function isLoginBlocked(clientKey: string, now: Date): Promise<boolean> {
-  const since = new Date(now.getTime() - LOGIN_WINDOW_MS);
-  const [perClient, passwordConfirmed] = await Promise.all([
-    prisma.adminAuditLog.count({
-      where: { action: "login_failed", clientKey, createdAt: { gt: since } },
-    }),
-    countPasswordConfirmedFailures(since),
-  ]);
-  return (
-    perClient >= LOGIN_MAX_FAILURES_PER_CLIENT || passwordConfirmed >= LOGIN_MAX_PASSWORD_CONFIRMED_FAILURES
+/**
+ * Depois de gravar uma falha: se o total da janela chegou ao limiar, alerta
+ * no log (no máximo um por janela, por instância). Não bloqueia nada.
+ */
+async function alertOnAttack(now: Date): Promise<void> {
+  if (now.getTime() - lastAttackAlertAt < ATTACK_ALERT_INTERVAL_MS) return;
+  const failures = await prisma.adminAuditLog.count({
+    where: { action: "login_failed", createdAt: { gt: new Date(now.getTime() - LOGIN_WINDOW_MS) } },
+  });
+  if (failures < LOGIN_ATTACK_THRESHOLD) return;
+  lastAttackAlertAt = now.getTime();
+  console.error(
+    `[admin] ALERTA: ${failures} tentativas de login inválidas em 15 min. ` +
+      "Nada foi bloqueado além dos clientes que erraram. Confira se a senha é longa e única; " +
+      "se puder ter vazado, troque-a (docs/0012 §7).",
   );
 }
 
-/** Registra a falha; se for a que fecha o bloqueio global, alerta no log do servidor. */
-async function recordLoginFailure(clientKey: string, reason: LoginFailureReason, now: Date): Promise<void> {
-  await recordAdminAudit({ action: "login_failed", clientKey, metadata: { reason }, createdAt: now });
-  if (!PASSWORD_CONFIRMED_REASONS.includes(reason)) return;
-  const count = await countPasswordConfirmedFailures(new Date(now.getTime() - LOGIN_WINDOW_MS));
-  // `>=`: falhas simultâneas podem pular o número exato. Depois do bloqueio não
-  // há novas verificações, então o alerta não se repete além dessas.
-  if (count >= LOGIN_MAX_PASSWORD_CONFIRMED_FAILURES) {
-    console.error(
-      `[admin] ALERTA: ${count} tentativas com a senha administrativa CORRETA e código inválido em 15 min. ` +
-        "Login bloqueado por 15 min. Se não foi você, a senha vazou: troque as credenciais (docs/0012 §7).",
-    );
-  }
+function failureReason(emailOk: boolean, passwordOk: boolean): LoginFailureReason {
+  if (!emailOk && !passwordOk) return "invalid_email_and_password";
+  return emailOk ? "invalid_password" : "invalid_email";
 }
-
-function failureReason(passwordOk: boolean, totpOk: boolean): LoginFailureReason {
-  if (!passwordOk && !totpOk) return "invalid_password_and_totp";
-  return passwordOk ? "invalid_totp" : "invalid_password";
-}
-
-class TotpReusedError extends Error {}
 
 export async function loginAdmin(
   input: AdminLoginInput,
@@ -118,15 +106,17 @@ export async function loginAdmin(
   // Rajada do mesmo cliente: recusada antes de tocar no banco.
   if (!requestLimiter.check(clientKey).allowed) return { ok: false, reason: "blocked" };
 
-  if (await isLoginBlocked(clientKey, now)) {
+  if (await isClientBlocked(clientKey, now)) {
     await recordAdminAudit({ action: "login_blocked", clientKey, createdAt: now });
     return { ok: false, reason: "blocked" };
   }
 
   if (verificationsInFlight >= MAX_CONCURRENT_VERIFICATIONS) return { ok: false, reason: "blocked" };
 
-  // Os dois fatores são sempre avaliados, para o tempo de resposta não dizer
-  // qual deles falhou. A resposta ao cliente também não diz; só a auditoria.
+  // A senha é sempre verificada, mesmo com o e-mail errado, para o tempo de
+  // resposta não dizer se o e-mail é o da conta. A resposta ao cliente também
+  // não diz qual dos dois falhou; só a auditoria (que não grava o e-mail).
+  const emailOk = adminEmailMatches(config, input.email);
   let passwordOk: boolean;
   verificationsInFlight++;
   try {
@@ -134,44 +124,24 @@ export async function loginAdmin(
   } finally {
     verificationsInFlight--;
   }
-  const totpStep = matchTotpStep(config.totpSecret, input.code, now.getTime());
 
-  if (!passwordOk || totpStep === null) {
-    await recordLoginFailure(clientKey, failureReason(passwordOk, totpStep !== null), now);
-    return { ok: false, reason: "invalid" };
-  }
-
-  try {
-    const session = await prisma.$transaction(async (tx) => {
-      // Um código só vale uma vez, e nunca depois de um mais novo já ter sido
-      // usado. O `@unique` de `totpStep` fecha a corrida entre dois logins
-      // simultâneos com o mesmo código: só um INSERT passa.
-      const last = await tx.adminSession.findFirst({
-        orderBy: { totpStep: "desc" },
-        select: { totpStep: true },
-      });
-      if (last && last.totpStep >= totpStep) throw new TotpReusedError();
-
-      const created = await createAdminSession(tx, {
-        totpStep,
-        credentialTag: config.credentialTag,
-        now,
-      });
-      await recordAdminAudit(
-        { action: "login_success", sessionId: created.id, clientKey, createdAt: now },
-        tx,
-      );
-      return created;
+  if (!emailOk || !passwordOk) {
+    await recordAdminAudit({
+      action: "login_failed",
+      clientKey,
+      metadata: { reason: failureReason(emailOk, passwordOk) },
+      createdAt: now,
     });
-    return { ok: true, token: session.token, sessionId: session.id, expiresAt: session.expiresAt };
-  } catch (err) {
-    const reused =
-      err instanceof TotpReusedError ||
-      (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002");
-    if (!reused) throw err;
-    await recordLoginFailure(clientKey, "totp_reused", now);
+    await alertOnAttack(now);
     return { ok: false, reason: "invalid" };
   }
+
+  const session = await prisma.$transaction(async (tx) => {
+    const created = await createAdminSession(tx, { credentialTag: config.credentialTag, now });
+    await recordAdminAudit({ action: "login_success", sessionId: created.id, clientKey, createdAt: now }, tx);
+    return created;
+  });
+  return { ok: true, token: session.token, sessionId: session.id, expiresAt: session.expiresAt };
 }
 
 export async function logoutAdmin(sessionId: string, now: Date = new Date()): Promise<void> {
