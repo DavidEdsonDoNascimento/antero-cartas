@@ -27,6 +27,20 @@ const PRIVATE_PATH_RULES: ReadonlyArray<{ pattern: RegExp; replacement: string }
 ];
 
 /**
+ * Área administrativa (`/admin`): nunca vira pageview. Não há o que medir ali,
+ * e mesmo o caminho (ex.: o id de uma cartinha numa etapa futura) é privado.
+ */
+const EXCLUDED_PATH_RE = /^\/admin(?:\/|$)/;
+
+export function isAnalyticsExcludedUrl(rawUrl: string): boolean {
+  try {
+    return EXCLUDED_PATH_RE.test(new URL(rawUrl).pathname);
+  } catch {
+    return true;
+  }
+}
+
+/**
  * Substitui identificadores privados por rótulos e descarta query string e
  * fragmento por completo. Descartar tudo em vez de manter uma lista de
  * parâmetros aceitos é intencional: hoje nenhuma rota depende de query para

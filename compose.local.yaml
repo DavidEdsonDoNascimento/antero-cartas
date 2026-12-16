@@ -71,6 +71,10 @@ services:
       DEV_EMAILS_ENABLED: "false"
       YOUTUBE_SEARCH_MODE: mock
       MAINTENANCE_MODE: ${MAINTENANCE_MODE:-false}
+      # Painel administrativo (docs/0012): vazias = painel desligado. Use
+      # credenciais próprias deste ambiente, nunca as de produção.
+      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
+      ADMIN_TOTP_SECRET: ${ADMIN_TOTP_SECRET:-}
     ports:
       - "127.0.0.1:3100:3000"
     volumes:

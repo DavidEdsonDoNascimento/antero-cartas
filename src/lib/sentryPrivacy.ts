@@ -39,6 +39,10 @@ const PRIVATE_PATH_RULES: ReadonlyArray<{ pattern: RegExp; replacement: string }
   { pattern: /\/api\/orders\/[^/?#]+/g, replacement: "/api/orders/[id]" },
   { pattern: /\/presente\/[^/?#]+/g, replacement: "/presente/[id]" },
   { pattern: /\/api\/letters\/[^/?#]+/g, replacement: "/api/letters/[slug]" },
+  // Painel administrativo: `/admin/<módulo>/<id>` e `/api/admin/<módulo>/<id>`
+  // (etapas futuras). `/admin/login` e `/api/admin/session` não têm id e
+  // passam como estão.
+  { pattern: /\/admin\/([^/?#]+)\/[^/?#]+/g, replacement: "/admin/$1/[id]" },
 ];
 
 const EMAIL_RE = /[\w.+-]+@[\w-]+\.[\w.-]+/g;

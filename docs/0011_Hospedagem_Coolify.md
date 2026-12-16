@@ -157,6 +157,7 @@ deve conferir a tag antes do deploy.
 | `MIGRATE_DB_WAIT_SECONDS` | `60` (padrão) | |
 | `MAINTENANCE_MODE` | `false` | `true` só durante a janela de migração |
 | `STORAGE_REQUIRE_MOUNT` | `true` (padrão) | não desligar fora de teste |
+| `ADMIN_PASSWORD_HASH`, `ADMIN_TOTP_SECRET` | gerados com `pnpm admin:credentials` (próprios de cada ambiente) | segredos só de runtime; ausentes = painel `/admin` desligado — docs/0012 |
 
 ## 4. Ambiente local descartável
 

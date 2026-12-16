@@ -187,3 +187,15 @@ describe("sanitizeUrl — prévia pública (2.0)", () => {
     );
   });
 });
+
+describe("sanitizeUrl — painel administrativo", () => {
+  it("mascara ids das etapas futuras do painel", () => {
+    expect(sanitizeUrl("https://x.test/admin/cartinhas/clx123abc")).toBe("https://x.test/admin/cartinhas/[id]");
+    expect(sanitizeUrl("/api/admin/pedidos/clx999")).toBe("/api/admin/pedidos/[id]");
+  });
+
+  it("login e rota de sessão, sem id, passam como estão", () => {
+    expect(sanitizeUrl("/admin/login")).toBe("/admin/login");
+    expect(sanitizeUrl("/api/admin/session")).toBe("/api/admin/session");
+  });
+});

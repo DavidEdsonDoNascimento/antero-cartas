@@ -2,7 +2,8 @@ import type { MetadataRoute } from "next";
 import { site } from "@/config/site";
 
 /**
- * As cartinhas (/c/) e páginas de pedido nunca devem ser indexadas.
+ * As cartinhas (/c/), páginas de pedido e o painel administrativo (/admin)
+ * nunca devem ser indexados.
  *
  * `/presente/` (prévia pública) fica FORA desta lista de propósito: os robôs de
  * prévia do WhatsApp e afins precisam buscar a página para montar o cartão do
@@ -15,7 +16,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: "*",
       allow: "/",
-      disallow: ["/c/", "/pedido/", "/checkout/"],
+      disallow: ["/c/", "/pedido/", "/checkout/", "/admin"],
     },
     sitemap: `${site.url}/sitemap.xml`,
   };

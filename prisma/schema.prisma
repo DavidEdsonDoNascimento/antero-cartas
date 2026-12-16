@@ -252,3 +252,52 @@ model EmailDelivery {
   @@unique([orderId, type])
   @@index([orderId])
 }
+
+// --- Painel administrativo ---------------------------------------------------
+// Conta única, configurada por variáveis de ambiente (ver docs/0012): não há
+// tabela de usuários. Só sessões e trilha de auditoria vivem no banco.
+
+/// Sessão do painel administrativo. O cookie carrega um token aleatório de
+/// 256 bits; aqui fica apenas o SHA-256 dele.
+model AdminSession {
+  id            String    @id @default(cuid())
+  /// SHA-256 (hex) do token do cookie. O token em si nunca é gravado.
+  tokenHash     String    @unique
+  /// Passo TOTP (janela de 30 s desde a época Unix) consumido por este login.
+  /// Único: o mesmo código nunca abre duas sessões, nem em logins
+  /// simultâneos. Um login novo também exige passo maior que o último usado.
+  totpStep      Int       @unique
+  /// Impressão das credenciais vigentes no login. Trocar a senha ou o
+  /// segredo TOTP no ambiente invalida todas as sessões abertas.
+  credentialTag String
+  createdAt     DateTime  @default(now())
+  /// Última atividade, para a expiração por inatividade.
+  lastSeenAt    DateTime  @default(now())
+  /// Expiração absoluta, independente de atividade.
+  expiresAt     DateTime
+  revokedAt     DateTime?
+  /// "logout" | "revoke_all"
+  revokedReason String?
+}
+
+/// Trilha de auditoria do painel. Também é a fonte do limite de tentativas
+/// de login (persistente, ao contrário do rate limit em memória). Nunca
+/// guarda senha, código TOTP, token de sessão nem conteúdo de cartinha.
+model AdminAuditLog {
+  id         String   @id @default(cuid())
+  createdAt  DateTime @default(now())
+  /// Ex.: "login_success", "login_failed", "login_blocked", "logout",
+  /// "sessions_revoked". Ações futuras (edição, reembolso) usam o mesmo campo.
+  action     String
+  sessionId  String?
+  /// HMAC do IP de origem (nunca o IP em claro). Só serve para agrupar
+  /// tentativas do mesmo cliente.
+  clientKey  String?
+  targetType String?
+  targetId   String?
+  /// Detalhes não sensíveis (ex.: `{ "reason": "invalid_totp" }`).
+  metadata   Json?
+
+  @@index([action, createdAt])
+  @@index([clientKey, action, createdAt])
+}

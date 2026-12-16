@@ -1,5 +1,18 @@
 # 0005 — ChangeLog · Antero Cartas
 
+## [Não lançado] — Painel administrativo: acesso (etapa 1) — 2026-12-16
+
+### Adicionado
+- `/admin` e `/admin/login`: conta administrativa única com senha + código de aplicativo
+  autenticador, sessão com expiração, "Sair" e "Encerrar todas as sessões" (D77, docs/0012).
+- Limite de tentativas de login persistente, proteção contra reutilização do código e
+  trilha de auditoria (`AdminSession`, `AdminAuditLog`; migration aditiva).
+- `pnpm admin:credentials`: gera localmente o hash da senha e o segredo do autenticador
+  (QR Code no terminal).
+
+### Sem alteração
+- Criação de cartinhas (continua sem login), pagamentos, publicação e indexação pública.
+
 ## [Não lançado] — Identidade "Papel e Luz" na landing — 2026-11-01
 
 ### Alterado
