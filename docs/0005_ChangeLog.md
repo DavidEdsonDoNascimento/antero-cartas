@@ -1,5 +1,21 @@
 # 0005 — ChangeLog · Antero Cartas
 
+## [Não lançado] — Temas comemorativos: fundação (Natal e Ano-Novo) — 2026-12-16
+
+### Adicionado
+- Estilos `natal-laco` (Natal) e `ano-novo-amanhecer` (Ano-Novo) registrados com
+  `ready: false`, ainda invisíveis; efeitos reservados Estrelas, Neve e Confete de papel
+  (D81, docs/0015).
+- Pontos de extensão opcionais: enfeite sobre o envelope, `data-style`/`data-stage` na raiz da
+  apresentação, duração da abertura por estilo, sombra e cor do rótulo do envelope, ordem do
+  seletor e selo "Fim de ano".
+
+### Segurança
+- Criação e autosave do rascunho recusam escolher um estilo que ainda não está pronto.
+
+### Testes
+- Fixtures de HTML e de CSS dos cinco estilos publicados, gravadas antes da mudança.
+
 ## [Não lançado] — Painel administrativo: gestão de cartinhas, leitura (etapa 4) — 2026-12-16
 
 ### Adicionado
