@@ -758,7 +758,9 @@ de teste para produção sem essa autorização — ver seção 16.
   `external_reference` = id do pedido) ou `provider.getPaymentStatus(providerPaymentId)`.
 - **Estornar**: pelo painel do Mercado Pago (Atividade → o pagamento →
   Devolver). O webhook de `refunded` chega automaticamente e move o pedido
-  para `REFUNDED` — nenhuma ação manual no banco é necessária.
+  para `REFUNDED` — nenhuma ação manual no banco é necessária. O link da
+  cartinha só sai do ar quando **não resta nenhum pedido `PAID`** nela:
+  estornar uma cobrança duplicada mantém a cartinha no ar (task 014, seção 1).
 - **Contestação (chargeback)**: o Mercado Pago notifica via webhook
   (`charged_back`); o pedido some da vitrine de "válidos" mas o registro
   fica no banco para consulta/suporte.

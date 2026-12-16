@@ -56,7 +56,7 @@ documento.
 | 015 | Limpeza de fotos após expiração | `DEFERRED` | `MÉDIA` | Nenhuma cartinha do Essencial chega perto de 365 dias no curto prazo | Antes de a primeira cartinha do Essencial se aproximar dos 365 dias; ou antes, se custo/privacidade/volume de Storage pesarem | [`015_limpeza_de_fotos_apos_expiracao.md`](015_limpeza_de_fotos_apos_expiracao.md) |
 | 016 | Revisão visual V1 | `IN_PROGRESS` | `ALTA` | — (não é uma tarefa adiada; é o roteiro em execução da fase visual, com checklist de PRs) | PR 1 concluído; retomar ao iniciar o PR 2 ou o PR 3 | [`016_revisao_visual_v1.md`](016_revisao_visual_v1.md) |
 
-> **Atenção:** a tarefa 014 contém uma subtarefa de prioridade **ALTA** —
-> corrigir a regra que derruba a cartinha quando uma cobrança duplicada é
-> estornada. Ela deve ser resolvida **antes de qualquer divulgação
-> comercial**, mesmo que o restante da 014 continue adiado.
+> **Nota:** a subtarefa de prioridade **ALTA** da tarefa 014 — a regra que
+> derrubava a cartinha quando uma cobrança duplicada era estornada — foi
+> **resolvida** em 2026-12-16 (seção 1 do documento). O restante da 014
+> continua adiado, com os gatilhos de retomada acima.

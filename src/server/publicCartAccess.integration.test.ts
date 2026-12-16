@@ -215,6 +215,169 @@ describe.skipIf(!RUN)(
       const result = await cartService.getPublicCart(slug);
       expect(result.state).toBe("ok");
     });
+
+    // --- Várias cobranças para a mesma carta (task 014, seção 1) -------------
+    // O acesso depende de existir ALGUM pedido PAID, nunca do mais recente.
+
+    const HOUR_MS = 60 * 60 * 1000;
+    let extraOrderSeq = 0;
+
+    /** Pedido adicional da mesma carta, gravado direto (a API recusa cobrar uma carta já paga). */
+    async function addOrder(
+      cartId: string,
+      status: "PENDING" | "PAID" | "FAILED" | "REFUNDED" | "CHARGED_BACK",
+      paidAt: Date | null,
+    ) {
+      extraOrderSeq += 1;
+      return prisma.order.create({
+        data: {
+          cartId,
+          customerName: "Comprador",
+          customerEmail: `extra.${extraOrderSeq}.${RUN_ID}@example.com`,
+          planType: "LIMITED",
+          amount: 1890,
+          provider: "mercadopago",
+          paymentMethod: "PIX",
+          providerPaymentId: `mp_extra_${extraOrderSeq}_${RUN_ID}`,
+          status,
+          paidAt,
+        },
+      });
+    }
+
+    /** Estorno/contestação por webhook, o mesmo caminho do Mercado Pago. */
+    async function reverseViaWebhook(
+      order: { id: string; providerPaymentId: string | null },
+      status: "refunded" | "charged_back",
+      seq: string,
+    ) {
+      const internalStatus = status === "refunded" ? "REFUNDED" : "CHARGED_BACK";
+      const outcome = await orderService.applyMercadoPagoWebhook({
+        ...validPixWebhookFields(),
+        provider: "mercadopago",
+        providerEventId: `evt_rev_${seq}_${RUN_ID}`,
+        providerPaymentId: order.providerPaymentId!,
+        externalReference: order.id,
+        status,
+        statusDetail: null,
+        type: "payment",
+      });
+      expect(outcome).toMatchObject({ kind: "applied", internalStatus });
+    }
+
+    async function baseOrder(orderId: string) {
+      return prisma.order.findUniqueOrThrow({ where: { id: orderId } });
+    }
+
+    it("PAID + duplicata mais NOVA estornada: continua acessível (o caso da task 014)", async () => {
+      const { cartRow, orderId } = await createPaidPublishedCart("dup-nova-estornada");
+      const base = await baseOrder(orderId);
+      await addOrder(cartRow.id, "REFUNDED", new Date(base.paidAt!.getTime() + HOUR_MS));
+
+      expect((await cartService.getPublicCart(cartRow.slug!)).state).toBe("ok");
+      expect(await cartService.findReversedOrderStatus(cartRow.id)).toBeNull();
+    });
+
+    it("PAID + estorno mais ANTIGO: continua acessível", async () => {
+      const { cartRow, orderId } = await createPaidPublishedCart("estorno-antigo");
+      const base = await baseOrder(orderId);
+      await addOrder(cartRow.id, "REFUNDED", new Date(base.paidAt!.getTime() - HOUR_MS));
+
+      expect((await cartService.getPublicCart(cartRow.slug!)).state).toBe("ok");
+    });
+
+    it("dois PAID, o mais RECENTE estornado por webhook: continua acessível", async () => {
+      const { cartRow, orderId } = await createPaidPublishedCart("dois-paid-novo");
+      const base = await baseOrder(orderId);
+      const second = await addOrder(cartRow.id, "PAID", new Date(base.paidAt!.getTime() + HOUR_MS));
+
+      await reverseViaWebhook(second, "refunded", "dois-paid-novo");
+
+      expect((await baseOrder(orderId)).status).toBe("PAID");
+      expect((await cartService.getPublicCart(cartRow.slug!)).state).toBe("ok");
+    });
+
+    it("dois PAID, o mais ANTIGO estornado por webhook (estorno chega depois): continua acessível", async () => {
+      const { cartRow, orderId, paymentId } = await createPaidPublishedCart("dois-paid-antigo");
+      const base = await baseOrder(orderId);
+      await addOrder(cartRow.id, "PAID", new Date(base.paidAt!.getTime() + HOUR_MS));
+
+      await reverseViaWebhook({ id: orderId, providerPaymentId: paymentId }, "refunded", "dois-paid-antigo");
+
+      expect((await baseOrder(orderId)).status).toBe("REFUNDED");
+      expect((await cartService.getPublicCart(cartRow.slug!)).state).toBe("ok");
+    });
+
+    it("dois PAID, ambos estornados: acesso revogado", async () => {
+      const { cartRow, orderId, paymentId } = await createPaidPublishedCart("dois-paid-ambos");
+      const base = await baseOrder(orderId);
+      const second = await addOrder(cartRow.id, "PAID", new Date(base.paidAt!.getTime() + HOUR_MS));
+
+      await reverseViaWebhook(second, "refunded", "dois-paid-ambos-2");
+      expect((await cartService.getPublicCart(cartRow.slug!)).state).toBe("ok");
+
+      await reverseViaWebhook({ id: orderId, providerPaymentId: paymentId }, "refunded", "dois-paid-ambos-1");
+      expect((await cartService.getPublicCart(cartRow.slug!)).state).toBe("not_found");
+    });
+
+    it("único PAID estornado + outra tentativa estornada ou contestada: acesso revogado", async () => {
+      const { cartRow, orderId, paymentId } = await createPaidPublishedCart("revertidos");
+      const base = await baseOrder(orderId);
+      await addOrder(cartRow.id, "CHARGED_BACK", new Date(base.paidAt!.getTime() + HOUR_MS));
+      await reverseViaWebhook({ id: orderId, providerPaymentId: paymentId }, "refunded", "revertidos");
+
+      expect((await cartService.getPublicCart(cartRow.slug!)).state).toBe("not_found");
+      expect(await cartService.findReversedOrderStatus(cartRow.id)).not.toBeNull();
+    });
+
+    it("PAID com tentativas PENDING e FAILED ao lado: continua acessível", async () => {
+      const { cartRow } = await createPaidPublishedCart("paid-com-tentativas");
+      await addOrder(cartRow.id, "PENDING", null);
+      await addOrder(cartRow.id, "FAILED", null);
+
+      expect((await cartService.getPublicCart(cartRow.slug!)).state).toBe("ok");
+    });
+
+    it("único PAID estornado + tentativas PENDING e FAILED (sem pagamento válido): acesso revogado", async () => {
+      const { cartRow, orderId, paymentId } = await createPaidPublishedCart("sem-valido");
+      await addOrder(cartRow.id, "PENDING", null);
+      await addOrder(cartRow.id, "FAILED", null);
+      await reverseViaWebhook({ id: orderId, providerPaymentId: paymentId }, "refunded", "sem-valido");
+
+      expect((await cartService.getPublicCart(cartRow.slug!)).state).toBe("not_found");
+    });
+
+    it("PAID + pedido estornado SEM paidAt (PENDING → REFUNDED): continua acessível", async () => {
+      // `paidAt DESC` no Postgres põe NULL primeiro: antes, esse pedido vencia o PAID.
+      const { cartRow } = await createPaidPublishedCart("refunded-sem-paidat");
+      await addOrder(cartRow.id, "REFUNDED", null);
+
+      expect((await cartService.getPublicCart(cartRow.slug!)).state).toBe("ok");
+    });
+
+    it("ordem de atualização diferente da ordem dos pagamentos: só importa existir um PAID", async () => {
+      const { cartRow, orderId } = await createPaidPublishedCart("ordem-trocada");
+      const base = await baseOrder(orderId);
+      // O pagamento mais novo (paidAt) é o estornado, gravado ANTES; o mais antigo
+      // segue PAID e foi o último a ser tocado no banco (updatedAt mais recente).
+      await addOrder(cartRow.id, "REFUNDED", new Date(base.paidAt!.getTime() + 2 * HOUR_MS));
+      await prisma.order.update({ where: { id: orderId }, data: { customerName: "Comprador (atualizado)" } });
+
+      expect((await cartService.getPublicCart(cartRow.slug!)).state).toBe("ok");
+    });
+
+    it("`/presente/{publicId}` segue a mesma regra: duplicata estornada não derruba, tudo revertido derruba", async () => {
+      const { cartRow, orderId, paymentId } = await createPaidPublishedCart("presente");
+      const base = await baseOrder(orderId);
+      await addOrder(cartRow.id, "REFUNDED", new Date(base.paidAt!.getTime() + HOUR_MS));
+      const publicId = cartRow.publicId!;
+
+      const previewService = await import("@/server/publicPreviewService");
+      expect((await previewService.getPublicPreview(publicId)).state).toBe("ok");
+
+      await reverseViaWebhook({ id: orderId, providerPaymentId: paymentId }, "refunded", "presente");
+      expect((await previewService.getPublicPreview(publicId)).state).toBe("not_found");
+    });
   },
 );
 
