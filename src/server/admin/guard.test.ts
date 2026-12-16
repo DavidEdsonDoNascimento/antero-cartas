@@ -6,12 +6,14 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { ApiError } from "@/server/errors";
 
-const { cookieStore, redirectMock, validateMock } = vi.hoisted(() => ({
+const { cookieStore, redirectMock, validateMock, metricsMock, activityMock } = vi.hoisted(() => ({
   cookieStore: new Map<string, string>(),
   redirectMock: vi.fn((path: string) => {
     throw new Error(`NEXT_REDIRECT:${path}`);
   }),
   validateMock: vi.fn(),
+  metricsMock: vi.fn(),
+  activityMock: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: {} }));
@@ -19,6 +21,10 @@ vi.mock("next/headers", () => ({
   cookies: async () => ({
     get: (name: string) => (cookieStore.has(name) ? { name, value: cookieStore.get(name)! } : undefined),
   }),
+}));
+vi.mock("@/server/admin/dashboard/metrics", () => ({
+  loadDashboardMetrics: metricsMock,
+  loadRecentActivity: activityMock,
 }));
 vi.mock("next/navigation", () => ({ redirect: redirectMock, useRouter: () => ({}) }));
 vi.mock("@/server/admin/session", async (importOriginal) => ({
@@ -120,10 +126,33 @@ describe("requireAdminApi", () => {
 });
 
 describe("páginas", () => {
-  it("/admin sem sessão: nada é renderizado (redirect antes do JSX)", async () => {
+  it("/admin sem sessão: nada é renderizado nem consultado (redirect antes de ler o banco)", async () => {
     validateMock.mockResolvedValue(null);
+    const searchParams = vi.fn(async () => ({ periodo: "7d" }));
     const { default: AdminHomePage } = await import("@/app/admin/page");
-    await expect(AdminHomePage()).rejects.toThrow("NEXT_REDIRECT:/admin/login");
+    await expect(AdminHomePage({ searchParams: searchParams() })).rejects.toThrow("NEXT_REDIRECT:/admin/login");
+    expect(metricsMock).not.toHaveBeenCalled();
+    expect(activityMock).not.toHaveBeenCalled();
+  });
+
+  it("/admin com sessão: carrega os indicadores do período pedido", async () => {
+    cookieStore.set("antero_admin", "y".repeat(43));
+    validateMock.mockResolvedValue(SESSION);
+    metricsMock.mockResolvedValue({
+      carts: { created: 0, createdWithMessage: 0, published: 0, publishedViaMockOnly: 0 },
+      sales: { cartsSold: 0, approvedPayments: 0, cartsWithDuplicateCharges: 0 },
+      revenue: { grossCents: 0, reversedCents: 0, netCents: 0 },
+      refunds: { refundedCount: 0, refundedCents: 0, chargebackCount: 0, chargebackCents: 0, withoutApprovalCount: 0 },
+      pending: { orders: 0, withCharge: 0, cents: 0 },
+      mock: { approvedPayments: 0 },
+      daily: [],
+    });
+    activityMock.mockResolvedValue({ orders: [], publications: [] });
+    const { default: AdminHomePage } = await import("@/app/admin/page");
+    await AdminHomePage({ searchParams: Promise.resolve({ periodo: "7d" }) });
+    expect(metricsMock).toHaveBeenCalledTimes(1);
+    expect(metricsMock.mock.calls[0][0]).toMatchObject({ key: "7d" });
+    expect(metricsMock.mock.calls[0][0].days).toHaveLength(7);
   });
 
   it("/admin/login com o admin desligado: mostra indisponível, sem formulário", async () => {
