@@ -194,9 +194,9 @@ describe.skipIf(!RUN)(
         status: "approved",
         statusDetail: "accredited",
         externalReference: orderId,
-        // Plano LIMITED (ver `getPlan("LIMITED")` mais abaixo): preço em
-        // reais batendo com `Order.amount` em centavos (1890 = R$18,90).
-        transactionAmount: getPlan("LIMITED").priceCents / 100,
+        // Plano LIMITED: preço em reais batendo com o `Order.amount` em
+        // centavos que o servidor gravou (1890 = R$18,90 sem preço cadastrado).
+        transactionAmount: created.amount / 100,
         currencyId: "BRL",
         paymentMethodId: "pix",
         paymentTypeId: "bank_transfer",

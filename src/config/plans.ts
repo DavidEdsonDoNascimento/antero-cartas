@@ -1,15 +1,14 @@
 /**
- * Planos e preços — configuração centralizada.
- * Nunca faça hardcode de preço nos componentes: importe daqui.
- * Valores podem vir de variáveis de ambiente para facilitar testes.
+ * Planos — catálogo centralizado (nome, prazo e itens).
+ *
+ * O PREÇO não mora aqui: ele é do servidor (`src/server/pricing/planPrices.ts`),
+ * versionado no banco pelo painel (`/admin/planos`) e, sem versão cadastrada,
+ * lido das variáveis PLAN_*_PRICE em tempo de execução. As telas públicas
+ * recebem o valor do servidor (landing renderizada por requisição e
+ * `GET /api/plans`) — nunca de uma constante embutida no bundle no build.
  */
 
 import type { PlanType } from "@/lib/types";
-
-function readCents(value: string | undefined, fallback: number): number {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-}
 
 function readDays(value: string | undefined, fallback: number): number {
   const parsed = Number(value);
@@ -17,18 +16,13 @@ function readDays(value: string | undefined, fallback: number): number {
 }
 
 /**
- * Preços em centavos. No servidor o preço é autoritativo (nunca confiar no
- * navegador): usamos as variáveis não-públicas primeiro e caímos para as
- * NEXT_PUBLIC_ (necessárias para exibição). Ambas são configuráveis.
+ * Limites aceitos para um preço cadastrado no painel (em centavos). Servem
+ * para barrar erro de digitação (ex.: 2490 virar 24900), não são regra de
+ * negócio; o servidor revalida tudo. Mudá-los exige deploy de propósito.
  */
-export const PLAN_LIMITED_PRICE = readCents(
-  process.env.PLAN_LIMITED_PRICE ?? process.env.NEXT_PUBLIC_PLAN_LIMITED_PRICE,
-  1890,
-);
-export const PLAN_PERMANENT_PRICE = readCents(
-  process.env.PLAN_PERMANENT_PRICE ?? process.env.NEXT_PUBLIC_PLAN_PERMANENT_PRICE,
-  4890,
-);
+export const PLAN_PRICE_MIN_CENTS = 500; // R$ 5,00
+export const PLAN_PRICE_MAX_CENTS = 50_000; // R$ 500,00
+
 export const PLAN_LIMITED_DURATION_DAYS = readDays(
   process.env.PLAN_LIMITED_DURATION_DAYS ??
     process.env.NEXT_PUBLIC_PLAN_LIMITED_DURATION_DAYS,
@@ -38,9 +32,6 @@ export const PLAN_LIMITED_DURATION_DAYS = readDays(
 export interface PlanConfig {
   type: PlanType;
   name: string;
-  priceCents: number;
-  /** Preço "de" apenas visual/opcional; null quando não houver âncora. */
-  anchorPriceCents: number | null;
   durationDays: number | null;
   highlight: boolean;
   badge?: string;
@@ -51,8 +42,6 @@ export const plans: PlanConfig[] = [
   {
     type: "LIMITED",
     name: "Essencial",
-    priceCents: PLAN_LIMITED_PRICE,
-    anchorPriceCents: null,
     durationDays: PLAN_LIMITED_DURATION_DAYS,
     highlight: false,
     features: [
@@ -64,8 +53,6 @@ export const plans: PlanConfig[] = [
   {
     type: "PERMANENT",
     name: "Para Sempre",
-    priceCents: PLAN_PERMANENT_PRICE,
-    anchorPriceCents: null,
     durationDays: null,
     highlight: true,
     badge: "Mais escolhido",

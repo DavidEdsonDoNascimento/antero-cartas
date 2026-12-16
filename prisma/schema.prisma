@@ -195,6 +195,13 @@ model Order {
   /// reconstrói o token nem serve para cobrar.
   cardTokenFingerprint String?
 
+  /// Versão de preço (`PlanPrice`) que definiu `amount`, só para
+  /// rastreabilidade. NULL nos pedidos anteriores à gestão de preços e nos
+  /// criados com o preço da configuração (sem versão cadastrada). Nunca é
+  /// usada para cobrar: o valor do pedido é sempre `amount`.
+  planPriceId String?
+  planPrice   PlanPrice? @relation(fields: [planPriceId], references: [id])
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -203,6 +210,33 @@ model Order {
 
   @@index([cartId])
   @@index([status])
+}
+
+/// Preço de um plano, versionado (painel admin, etapa 3 — docs/0013). Cada
+/// alteração cria uma linha nova; nenhuma linha é editada ou apagada. O preço
+/// vigente de um plano é a linha de MAIOR `version`; sem nenhuma linha, vale o
+/// preço da configuração (`src/server/pricing/planPrices.ts`).
+///
+/// `@@unique([planType, version])` é a trava de concorrência: duas alterações
+/// feitas a partir da mesma versão tentam gravar o mesmo número, e só uma
+/// consegue. O pedido guarda o próprio retrato (`Order.amount`), então nada
+/// aqui altera pedidos existentes.
+model PlanPrice {
+  id          String   @id @default(cuid())
+  planType    PlanType
+  /// Valor em centavos (inteiro).
+  amountCents Int
+  currency    String   @default("BRL")
+  /// 1, 2, 3… por plano.
+  version     Int
+  createdAt   DateTime @default(now())
+  /// Sessão administrativa (`AdminSession.id`) que criou a versão. Sem chave
+  /// estrangeira: a trilha completa fica em `AdminAuditLog`.
+  createdBySessionId String?
+
+  orders Order[]
+
+  @@unique([planType, version])
 }
 
 /// Registro bruto de cada notificação de webhook processada, por pedido.

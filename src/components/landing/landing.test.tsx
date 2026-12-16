@@ -17,7 +17,14 @@ vi.mock("@/components/card/CardPreview", () => ({
 
 const { Hero } = await import("./Hero");
 const { HowItWorks } = await import("./HowItWorks");
-const { Plans } = await import("./Plans");
+const { Plans: PlansWithoutPrices } = await import("./Plans");
+
+/** Preços FICTÍCIOS, diferentes do fallback da configuração: provam que o valor vem da prop. */
+const PRICES = {
+  LIMITED: { type: "LIMITED", amountCents: 2490, currency: "BRL" },
+  PERMANENT: { type: "PERMANENT", amountCents: 5990, currency: "BRL" },
+} as const;
+const Plans = () => <PlansWithoutPrices prices={PRICES} />;
 const { Faq } = await import("./Faq");
 const { FinalCta } = await import("./FinalCta");
 const { Header } = await import("./Header");
@@ -64,12 +71,28 @@ describe("hero", () => {
 describe("planos", () => {
   const html = renderToStaticMarkup(<Plans />);
 
-  it("mostra preço e itens vindos da configuração dos planos", () => {
+  it("mostra o preço recebido do servidor e os itens da configuração dos planos", () => {
     for (const plan of plans) {
       // formatBRL usa espaço não separável entre "R$" e o valor.
-      expect(html.replace(/\u00a0/g, " ")).toContain(formatBRL(plan.priceCents).replace(/\u00a0/g, " "));
+      expect(html.replace(/\u00a0/g, " ")).toContain(formatBRL(PRICES[plan.type].amountCents).replace(/\u00a0/g, " "));
       for (const feature of plan.features) expect(html).toContain(feature);
     }
+    // Nenhum preço do fallback da configuração aparece: só o do servidor.
+    expect(html.replace(/\u00a0/g, " ")).not.toContain("18,90");
+    expect(html.replace(/\u00a0/g, " ")).not.toContain("48,90");
+  });
+
+  it("sem preço (banco indisponível) não inventa um valor", () => {
+    const fallback = renderToStaticMarkup(<PlansWithoutPrices prices={null} />);
+    expect(fallback).not.toMatch(/R\$/);
+    expect(fallback).toContain("Valor no checkout");
+  });
+
+  it("a landing é renderizada a cada requisição e lê o preço do servidor (sem congelar no build)", () => {
+    const source = read("src/app/page.tsx");
+    expect(source).toMatch(/export const dynamic = "force-dynamic"/);
+    expect(source).toMatch(/getPublicPlanPrices\(\)/);
+    expect(source).toMatch(/<Plans prices=\{prices\} \/>/);
   });
 
   it("não exibe a etiqueta 'Mais escolhido' (não há dado que a sustente)", () => {

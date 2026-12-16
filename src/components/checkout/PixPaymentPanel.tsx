@@ -11,6 +11,7 @@ import { getOrderResult } from "@/lib/api";
 import { reduceOrderPoll } from "@/lib/orderPolling";
 import { track } from "@/lib/analytics";
 import { PrimaryButton } from "@/components/create/ui";
+import { formatBRL } from "@/config/plans";
 
 const POLL_MS = 3000;
 const POLL_TIMEOUT_MS = 5 * 60 * 1000; // Pix costuma cair em segundos; 5 min cobre folga real.
@@ -205,12 +206,14 @@ export function PixPaymentPanel({
     );
   }
 
-  const { pix } = state;
+  const { pix, order: paidOrder } = state;
 
   return (
     <div className="mx-auto max-w-md px-4 py-10 text-center">
       <div className="mb-3 text-4xl">💠</div>
       <h1 className="text-2xl font-semibold text-vinho">Pague com Pix</h1>
+      {/* Valor do pedido no servidor — o mesmo que está no QR Code (docs/0013). */}
+      <p className="mt-2 text-lg font-bold text-vinho">{formatBRL(paidOrder.amount)}</p>
       <p className="mt-2 text-sm text-grafite/60">
         Escaneie o QR Code com o app do seu banco ou copie o código abaixo.
       </p>

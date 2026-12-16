@@ -4,6 +4,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import type { Cart, PlanType } from "@/lib/types";
 import { plans, formatBRL } from "@/config/plans";
 import { flags } from "@/config/flags";
+import { usePlanPrices } from "@/lib/usePlanPrices";
 import { StepHeader, PrimaryButton } from "./ui";
 
 interface Props {
@@ -20,6 +21,8 @@ interface Props {
 
 export function StepPlan({ cart, update, onContinue, busy = false, error = null, notice }: Props) {
   const errorRef = useRef<HTMLParagraphElement>(null);
+  // Preço sempre do servidor (docs/0013): o checkout confere de novo antes de cobrar.
+  const { state: priceState, reload: reloadPrices } = usePlanPrices();
 
   // No celular o aviso nasce abaixo da dobra, junto do botão que acabou de ser tocado.
   useEffect(() => {
@@ -69,9 +72,16 @@ export function StepPlan({ cart, update, onContinue, busy = false, error = null,
                   </ul>
                 </div>
                 <div className="text-right">
-                  <span className="block text-lg font-bold text-vinho">
-                    {formatBRL(plan.priceCents)}
-                  </span>
+                  {priceState.status === "ready" ? (
+                    <span className="block text-lg font-bold text-vinho">
+                      {formatBRL(priceState.prices[plan.type].amountCents)}
+                    </span>
+                  ) : (
+                    <span
+                      aria-label={priceState.status === "loading" ? "Carregando preço" : "Preço indisponível"}
+                      className={`ml-auto block h-6 w-20 rounded-md bg-rosa/20 ${priceState.status === "loading" ? "animate-pulse" : ""}`}
+                    />
+                  )}
                   <span className="text-xs text-grafite/45">pagamento único</span>
                 </div>
               </div>
@@ -79,6 +89,15 @@ export function StepPlan({ cart, update, onContinue, busy = false, error = null,
           );
         })}
       </div>
+
+      {priceState.status === "error" && (
+        <p className="mt-3 text-center text-sm text-grafite/70">
+          Não conseguimos carregar os preços agora; eles aparecem no pagamento.{" "}
+          <button type="button" onClick={() => void reloadPrices()} className="font-medium text-vinho underline">
+            Tentar de novo
+          </button>
+        </p>
+      )}
 
       {/* Fase 1: sem pagamento real — modo demonstração claramente marcado. */}
       <div className="mt-6 rounded-xl border border-dourado/40 bg-dourado/10 p-3 text-center text-xs text-grafite/70">

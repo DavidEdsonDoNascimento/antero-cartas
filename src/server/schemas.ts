@@ -94,10 +94,18 @@ export const reorderSchema = z.object({
   order: z.array(z.string().min(1)).min(1).max(24),
 });
 
+/**
+ * Valor que a tela mostrou ao cliente, em centavos. Só serve para detectar
+ * uma tela desatualizada (409 `price_changed`); NUNCA define o valor cobrado.
+ * Opcional para não quebrar abas abertas antes do deploy.
+ */
+const expectedAmountCents = z.number().int().positive().max(10_000_000).optional();
+
 /** Criação de pedido. O valor NÃO vem do cliente — é calculado no servidor. */
 export const createOrderSchema = z.object({
   cartId: z.string().min(1),
   planType: planEnum,
+  expectedAmountCents,
   customerName: z.string().trim().min(1).max(LIMITS.customerName),
   customerEmail: z.string().trim().email().max(LIMITS.customerEmail),
   customerPhone: z
@@ -120,6 +128,8 @@ export const cardPaymentSchema = z.object({
   installments: z.number().int().min(1).max(24),
   paymentMethodId: z.string().min(1).max(50),
   issuerId: z.string().max(50).optional(),
+  /** Valor exibido no formulário do cartão (mesma regra de `createOrderSchema`). */
+  expectedAmountCents,
 });
 
 export type CardPaymentInput = z.infer<typeof cardPaymentSchema>;
@@ -137,3 +147,18 @@ export const adminLoginSchema = z
   .strict();
 
 export type AdminLoginInput = z.infer<typeof adminLoginSchema>;
+
+/**
+ * Alteração de preço pelo painel (docs/0013). `.strict()`: moeda, id, versão
+ * nova, sessão ou qualquer outro campo enviado pelo navegador é recusado — o
+ * servidor decide tudo isso. Os limites de valor são revalidados no serviço.
+ */
+export const adminPlanPriceChangeSchema = z
+  .object({
+    planType: planEnum,
+    amountCents: z.number().int(),
+    expectedVersion: z.number().int().min(0),
+  })
+  .strict();
+
+export type AdminPlanPriceChangeInput = z.infer<typeof adminPlanPriceChangeSchema>;

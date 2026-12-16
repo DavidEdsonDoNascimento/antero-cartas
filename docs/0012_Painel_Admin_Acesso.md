@@ -298,3 +298,9 @@ dias são os do calendário de `America/Sao_Paulo`; cada período vira o interva
 - Não é lucro, saldo nem valor disponível para saque (sem taxas, prazos de liberação ou retenções).
 - `Order.paidAt`, `Order.createdAt` e `Cart.publishedAt` não têm índice. Com o volume atual não
   importa; acima de dezenas de milhares de pedidos, vale uma migration aditiva com esses índices.
+
+## 11. Planos e preços
+
+`/admin/planos` altera o preço de cada plano sem deploy, com confirmação, histórico e
+auditoria. Arquitetura, regras de pedidos e pagamentos, rollback e checklist de implantação:
+`docs/0013_Planos_e_Precos.md` (D79).

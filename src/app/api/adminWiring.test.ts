@@ -93,6 +93,19 @@ describe("painel administrativo — autorização em todas as páginas e rotas",
     expect(guard).toBeLessThan(page.indexOf("loadDashboardMetrics(period)"));
   });
 
+  it("/admin/planos valida a sessão antes de consultar preços e histórico", () => {
+    const page = readFileSync(path.join(SRC_DIR, "app/admin/planos/page.tsx"), "utf8");
+    const guard = page.indexOf("await requireAdminPage()");
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(page.indexOf("loadPlanPricingPage()"));
+  });
+
+  it("a alteração de preço só é importada (em tempo de execução) pela rota e pela página protegidas", () => {
+    const runtimeImport = /import\s+(?!type\b)[^;]*?from\s+["']@\/server\/admin\/planPrices["']/;
+    const importers = sourceFiles.filter((f) => runtimeImport.test(readFileSync(f, "utf8"))).map(rel).sort();
+    expect(importers).toEqual(["app/admin/planos/page.tsx", "app/api/admin/plan-prices/route.ts"]);
+  });
+
   it("o layout do painel não é usado como barreira (cada página se protege)", () => {
     const layout = readFileSync(path.join(SRC_DIR, "app/admin/layout.tsx"), "utf8");
     expect(layout).not.toMatch(/prisma|cookies\(/);
@@ -103,6 +116,14 @@ describe("painel administrativo — nada vaza para rotas públicas", () => {
   it("só src/server/admin toca as tabelas de admin", () => {
     const offenders = sourceFiles
       .filter((f) => /prisma\.admin(Session|AuditLog)|\.admin(Session|AuditLog)\./.test(readFileSync(f, "utf8")))
+      .map(rel)
+      .filter((f) => !f.startsWith("server/admin/"));
+    expect(offenders).toEqual([]);
+  });
+
+  it("só src/server/admin grava preço de plano (nenhuma rota pública cria ou altera PlanPrice)", () => {
+    const offenders = sourceFiles
+      .filter((f) => /planPrice\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\b/.test(readFileSync(f, "utf8")))
       .map(rel)
       .filter((f) => !f.startsWith("server/admin/"));
     expect(offenders).toEqual([]);

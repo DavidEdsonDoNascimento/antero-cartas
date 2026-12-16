@@ -72,7 +72,49 @@ describe("POST /api/orders/[id]/payments/card — validação (task 013, seção
       "order_1",
       "tok",
       { token: "card-token", installments: 1, paymentMethodId: "visa" },
+      undefined,
     );
+  });
+
+  it("valor exibido (docs/0013) vai à parte, nunca junto dos dados enviados ao provedor", async () => {
+    const { createCardPaymentAttempt } = await import("@/server/orderService");
+    vi.mocked(createCardPaymentAttempt).mockResolvedValue({
+      order: {
+        id: "order_1",
+        cartId: "cart_1",
+        status: "PENDING",
+        planType: "LIMITED",
+        amount: 2490,
+        currency: "BRL",
+        paidAt: null,
+        createdAt: new Date().toISOString(),
+      },
+      status: "pending",
+    });
+    await callRoute({ token: "card-token", installments: 1, paymentMethodId: "visa", expectedAmountCents: 2490 }, "tok");
+    expect(createCardPaymentAttempt).toHaveBeenCalledWith(
+      "order_1",
+      "tok",
+      { token: "card-token", installments: 1, paymentMethodId: "visa" },
+      2490,
+    );
+  });
+
+  it("valor exibido inválido (reais em float, negativo) é recusado com 400", async () => {
+    const { createCardPaymentAttempt } = await import("@/server/orderService");
+    for (const expectedAmountCents of [24.9, -1, "2490"]) {
+      const res = await callRoute({ token: "t", installments: 1, paymentMethodId: "visa", expectedAmountCents }, "tok");
+      expect(res.status).toBe(400);
+    }
+    expect(createCardPaymentAttempt).not.toHaveBeenCalled();
+  });
+
+  it("409 price_changed do domínio chega ao navegador com o código", async () => {
+    const { createCardPaymentAttempt } = await import("@/server/orderService");
+    vi.mocked(createCardPaymentAttempt).mockRejectedValue(new ApiError("price_changed", "O valor deste pedido foi atualizado."));
+    const res = await callRoute({ token: "t", installments: 1, paymentMethodId: "visa", expectedAmountCents: 1890 }, "tok");
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("price_changed");
   });
 
   it("propaga o token de edição ausente para a camada de domínio decidir", async () => {

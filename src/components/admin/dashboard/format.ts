@@ -20,6 +20,14 @@ export const formatDateTime = (d: Date) => dateTime.format(d);
 const fullDate = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: DASHBOARD_TIME_ZONE });
 export const formatDate = (d: Date) => fullDate.format(d);
 
+const fullDateTime = new Intl.DateTimeFormat("pt-BR", {
+  dateStyle: "short",
+  timeStyle: "short",
+  timeZone: DASHBOARD_TIME_ZONE,
+});
+/** `16/12/2026, 14:16` (horário de Brasília). */
+export const formatDateTimeFull = (d: Date) => fullDateTime.format(d);
+
 /** `YYYY-MM-DD` (já no calendário de São Paulo) → `dd/mm`. */
 export function formatDayShort(day: string): string {
   return `${day.slice(8, 10)}/${day.slice(5, 7)}`;
