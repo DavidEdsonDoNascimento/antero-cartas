@@ -1,5 +1,18 @@
 # 0005 — ChangeLog · Antero Cartas
 
+## [Não lançado] — Painel administrativo: gestão de cartinhas, leitura (etapa 4) — 2026-12-16
+
+### Adicionado
+- `/admin/cartinhas`: todas as cartinhas (rascunhos, aguardando pagamento, publicadas), com
+  busca por título, destinatário, comprador, e-mail, identificador ou URL, filtros de situação e
+  de pagamento, ordenação por data e paginação no servidor (D80, docs/0014).
+- `/admin/cartinhas/[id]`: conteúdo, fotos, música, plano, pedidos, prévia (só no painel) e
+  histórico com fatos registrados e inferidos.
+- Navegação do painel: Visão geral · Cartinhas · Planos e preços.
+
+### Documentação
+- docs/0014: diagnóstico e plano das edições de texto, fotos e música (ainda não implementadas).
+
 ## [Não lançado] — Painel administrativo: planos e preços (etapa 3) — 2026-12-18
 
 ### Adicionado

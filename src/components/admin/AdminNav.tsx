@@ -2,6 +2,7 @@ import Link from "next/link";
 
 const LINKS = [
   { href: "/admin", label: "Visão geral" },
+  { href: "/admin/cartinhas", label: "Cartinhas" },
   { href: "/admin/planos", label: "Planos e preços" },
 ] as const;
 

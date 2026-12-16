@@ -106,6 +106,48 @@ describe("painel administrativo — autorização em todas as páginas e rotas",
     expect(importers).toEqual(["app/admin/planos/page.tsx", "app/api/admin/plan-prices/route.ts"]);
   });
 
+  it("as consultas de cartinhas só são importadas (em tempo de execução) pelas páginas protegidas de /admin/cartinhas", () => {
+    const runtimeImport = /import\s+(?!type\b)[^;]*?from\s+["']@\/server\/admin\/carts\/(list|detail|history)["']/;
+    const importers = sourceFiles.filter((f) => runtimeImport.test(readFileSync(f, "utf8"))).map(rel).sort();
+    expect(importers).toEqual(["app/admin/cartinhas/[id]/page.tsx", "app/admin/cartinhas/page.tsx"]);
+  });
+
+  it("/admin/cartinhas e /admin/cartinhas/[id] validam a sessão antes de ler a URL ou consultar o banco", () => {
+    const list = readFileSync(path.join(SRC_DIR, "app/admin/cartinhas/page.tsx"), "utf8");
+    const listGuard = list.indexOf("await requireAdminPage()");
+    expect(listGuard).toBeGreaterThan(-1);
+    expect(listGuard).toBeLessThan(list.indexOf("await searchParams"));
+    expect(listGuard).toBeLessThan(list.indexOf("listAdminCarts(query)"));
+
+    const detail = readFileSync(path.join(SRC_DIR, "app/admin/cartinhas/[id]/page.tsx"), "utf8");
+    const detailGuard = detail.indexOf("await requireAdminPage()");
+    expect(detailGuard).toBeGreaterThan(-1);
+    expect(detailGuard).toBeLessThan(detail.indexOf("await params"));
+    expect(detailGuard).toBeLessThan(detail.indexOf("loadAdminCartDetail(id"));
+  });
+
+  it("a gestão de cartinhas é só leitura nesta etapa: nenhuma escrita em cartinha, foto ou pedido", () => {
+    const files = sourceFiles.filter(
+      (f) => rel(f).startsWith("server/admin/carts/") || rel(f).startsWith("app/admin/cartinhas/") || rel(f).startsWith("components/admin/carts/"),
+    );
+    expect(files.length).toBeGreaterThan(0);
+    for (const f of files) {
+      expect(readFileSync(f, "utf8"), rel(f)).not.toMatch(
+        /\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(|\$executeRaw|getStorage\(|recordAdminAudit/,
+      );
+    }
+  });
+
+  it("nenhuma rota pública nova: a prévia do painel vive só dentro da página protegida", () => {
+    const routes = sourceFiles.filter((f) => /\/(page|route)\.tsx?$/.test(f)).map(rel);
+    expect(routes.filter((r) => /cartinha|preview|previa/i.test(r) && !r.startsWith("app/admin/"))).toEqual([]);
+    expect(routes.filter((r) => r.startsWith("app/api/admin/")).sort()).toEqual([
+      "app/api/admin/plan-prices/route.ts",
+      "app/api/admin/session/route.ts",
+      "app/api/admin/sessions/route.ts",
+    ]);
+  });
+
   it("o layout do painel não é usado como barreira (cada página se protege)", () => {
     const layout = readFileSync(path.join(SRC_DIR, "app/admin/layout.tsx"), "utf8");
     expect(layout).not.toMatch(/prisma|cookies\(/);
