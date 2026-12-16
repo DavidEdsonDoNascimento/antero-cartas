@@ -483,6 +483,20 @@ export type PublicCartResult =
   | { state: "expired" };
 
 /**
+ * Decisão pura de `findReversedOrderStatus`, sobre os status dos pedidos da
+ * carta: um `PAID` basta para manter o acesso; sem nenhum, vale a reversão
+ * (contestação antes de estorno, só para ter um retorno determinístico).
+ */
+export function reversedStatusFrom(
+  statuses: readonly string[],
+): "REFUNDED" | "CHARGED_BACK" | null {
+  if (statuses.includes("PAID")) return null;
+  if (statuses.includes("CHARGED_BACK")) return "CHARGED_BACK";
+  if (statuses.includes("REFUNDED")) return "REFUNDED";
+  return null;
+}
+
+/**
  * Estornada (`REFUNDED`) ou contestada (`CHARGED_BACK`): o link continua
  * existindo, mas o acesso público precisa parar — sem isso, uma carta
  * estornada fica acessível para sempre (achado de auditoria, task 013
@@ -490,15 +504,17 @@ export type PublicCartResult =
  * de propósito: o status financeiro do pedido nunca é público.
  *
  * `Order` é `Cart[]` (várias tentativas de pagamento podem existir para o
- * mesmo rascunho — retry após recusa, plano trocado etc.), então a Order
- * relevante não é "a primeira", é a mais recente que chegou a um estado
- * pós-aprovação. `PAID`/`REFUNDED`/`CHARGED_BACK` são os únicos estados
- * alcançáveis por uma Order depois de aprovada (`shouldApplyTransition` em
- * `mercadoPagoStatus.ts` nunca aplica outra transição a partir de `PAID`) —
- * por isso filtrar só por esses três já isola exatamente a tentativa que
- * publicou (ou tentou reverter) esta carta, sem precisar casar por
- * `paidAt`/`publishedAt` (que são timestamps gerados de forma independente
- * e não coincidem byte a byte — conferido contra `prisma/seed.ts`).
+ * mesmo rascunho — retry após recusa, plano trocado, cobrança duplicada), e
+ * por isso a regra não olha "o pedido mais recente": o acesso só é revogado
+ * quando a carta tem pagamento revertido e **nenhum** pedido `PAID` restante
+ * (task 014, seção 1). Estornar uma cobrança duplicada, em qualquer ordem
+ * cronológica, não tira do ar uma carta que ainda tem um pagamento válido.
+ * Tentativas `PENDING`/`FAILED`/`EXPIRED`/`CANCELLED` não contam nem a favor
+ * nem contra: não são pagamento válido, mas também não são reversão.
+ *
+ * Não depende de ordenação (`paidAt`, `updatedAt`): o `ORDER BY paidAt DESC`
+ * anterior punha pedidos com `paidAt` nulo (ex.: `PENDING` → `REFUNDED`) em
+ * primeiro no Postgres.
  *
  * Cartas de demonstração/seed publicadas diretamente no banco
  * (`prisma/seed.ts`, ex. `seed-expirada`) não têm Order nenhuma — a busca
@@ -506,12 +522,11 @@ export type PublicCartResult =
  * pagamento nenhum para revogar.
  */
 export async function findReversedOrderStatus(cartId: string): Promise<"REFUNDED" | "CHARGED_BACK" | null> {
-  const order = await prisma.order.findFirst({
+  const orders = await prisma.order.findMany({
     where: { cartId, status: { in: ["PAID", "REFUNDED", "CHARGED_BACK"] } },
-    orderBy: { paidAt: "desc" },
     select: { status: true },
   });
-  return order && order.status !== "PAID" ? (order.status as "REFUNDED" | "CHARGED_BACK") : null;
+  return reversedStatusFrom(orders.map((o) => o.status));
 }
 
 export async function getPublicCart(slug: string): Promise<PublicCartResult> {

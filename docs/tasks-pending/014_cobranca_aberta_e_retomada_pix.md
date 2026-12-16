@@ -3,10 +3,10 @@
 | Campo | Valor |
 |---|---|
 | **Status** | `DEFERRED` |
-| **Prioridade** | `MÉDIA` (contém subtarefa `ALTA` — ver seção 1) |
+| **Prioridade** | `MÉDIA` (a subtarefa `ALTA` da seção 1 foi **resolvida** em 2026-12-16; o restante segue adiado) |
 | **Decisão** | Adiado para priorizar o refinamento visual e a validação comercial da V1 |
 | **Risco aceito** | Sim, temporariamente, com gatilhos de retomada definidos (seção 7) |
-| **Última revisão** | 2026-08-30 |
+| **Última revisão** | 2026-12-16 (seção 1 resolvida; demais seções inalteradas, ainda sobre a base abaixo) |
 | **Base analisada** | `master` @ `20c67c6` (inclui `84fa58b fix: derive published plan from paid order`) |
 
 Handoff autossuficiente: tudo o que é necessário para retomar está aqui. As
@@ -17,39 +17,66 @@ pagamento real foi criado para produzir este documento.
 
 ---
 
-## 1. Subtarefa de prioridade ALTA — antes de qualquer divulgação
+## 1. Subtarefa de prioridade ALTA — acesso após estorno de cobrança duplicada
 
-> **Corrigir a regra que derruba a cartinha quando uma cobrança duplicada é
-> estornada.** O acesso público deve ser preservado enquanto existir pelo
-> menos um pedido `PAID` para aquela cartinha.
+> **Status: RESOLVIDA em 2026-12-16** (branch `fix/keep-access-with-valid-payment`).
+> Esta é a **única** pendência da 014 que foi resolvida; as seções 2 a 8
+> (guarda de cobrança viva por cartinha, retomada do Pix, expiração do Pix)
+> **continuam abertas** e a task segue `DEFERRED`.
 
-**Onde:** `findReversedOrderStatus` em `src/server/cartService.ts` (usada por
-`getPublicCart`).
+**Problema.** Estornar a cobrança duplicada de uma cartinha tirava do ar uma
+cartinha que o cliente pagou legitimamente.
 
-**O que ela faz hoje:** busca o pedido resolvido **mais recente** da cartinha
-(`status IN (PAID, REFUNDED, CHARGED_BACK)`, ordenado por `paidAt desc`) e
-revoga o acesso se esse pedido não estiver `PAID`. Para uma cartinha com um
-único pedido isso está correto — foi uma correção deliberada, para que uma
-compra estornada não continuasse acessível para sempre.
+**Causa raiz.** `findReversedOrderStatus` (`src/server/cartService.ts`, usada
+por `getPublicCart` em `/c/[slug]` e por `isAvailable` em
+`publicPreviewService.ts` para `/presente/{publicId}` e sua foto) buscava **um**
+único pedido — o primeiro entre `PAID`/`REFUNDED`/`CHARGED_BACK` ordenado por
+`paidAt DESC` — e revogava o acesso se ele não estivesse `PAID`. Com dois
+pedidos pagos, estornar o **mais recente** (o gesto natural) fazia a regra
+enxergar `REFUNDED` como estado corrente. Na investigação apareceu uma segunda
+falha da mesma origem: no Postgres, `DESC` coloca `NULL` primeiro, então um
+pedido estornado sem `paidAt` (`PENDING` → `REFUNDED`) vencia qualquer `PAID`.
 
-**Por que quebra com duplicata:** havendo dois pedidos pagos, estornar o
-**mais recente** (que é o gesto natural — "estornar a cobrança duplicada")
-faz a regra enxergar `REFUNDED` como o estado corrente e `getPublicCart`
-passa a devolver `not_found`. O cliente perde a cartinha que pagou
-legitimamente. *Confirmado em banco local.*
+**Regra corrigida.** O acesso só é revogado quando a cartinha tem pagamento
+revertido (`REFUNDED` ou `CHARGED_BACK`) **e nenhum** pedido `PAID` restante.
+Não há mais dependência de ordenação (`paidAt`, `updatedAt`). `PENDING`,
+`FAILED`, `EXPIRED` e `CANCELLED` não contam nem a favor nem contra. Cartas de
+demonstração/seed, sem nenhum pedido, continuam acessíveis. A decisão está na
+função pura `reversedStatusFrom`; `findReversedOrderStatus` só a alimenta com
+os status da cartinha.
 
-**Correção pretendida:** revogar somente quando **nenhum** pedido `PAID`
-restar para a cartinha, em vez de olhar apenas o mais recente.
+**Sem migration.** Webhook, fluxo de cobrança e idempotência não foram
+alterados.
 
-### Observação operacional (enquanto a correção não existir)
+**Testes.**
 
-- Não estornar uma possível duplicata sem antes **verificar os pedidos daquela
-  cartinha**.
-- Confirmar que **sobra pelo menos um pedido `PAID`** depois do estorno.
-- Estar ciente de que, hoje, o estorno pode **tirar a cartinha do ar**.
+- `src/server/reversedOrderStatus.test.ts` (unitário, sem banco): todas as
+  combinações de status, independência da ordem dos pedidos e forma da
+  consulta (sem `orderBy`).
+- `src/server/publicCartAccess.integration.test.ts` (integração, 11 testes
+  novos): `PAID` + duplicata mais nova estornada; `PAID` + estorno mais antigo;
+  dois `PAID` estornando o mais novo ou o mais antigo via webhook; dois `PAID`
+  ambos estornados (revoga); único `PAID` estornado ou contestado (revoga);
+  `PAID` e estornado com tentativas `PENDING`/`FAILED` ao lado; estornado sem
+  `paidAt`; ordem de atualização diferente da ordem dos pagamentos; mesma regra
+  em `/presente/{publicId}`.
+- Antes da correção, 6 dos novos testes de integração falhavam (causa
+  reproduzida); depois, 18/18 no arquivo.
+- Suíte completa em PostgreSQL 17 descartável
+  (`scripts/test-integration-pg17.sh`): **102 arquivos, 1409/1409**. ESLint e
+  `tsc --noEmit` sem erros.
 
-Isto é uma nota de cautela, não um procedimento financeiro. Nenhuma
-automação é prevista aqui.
+**Orientação operacional atualizada.** Antes da correção era preciso conferir
+os pedidos da cartinha antes de estornar uma duplicata. Agora, estornar uma
+cobrança duplicada **não** tira a cartinha do ar enquanto restar pelo menos um
+pedido `PAID`. Continua valendo que estornar (ou perder por chargeback) o
+**último** pedido `PAID` tira a cartinha do ar — regra intencional.
+
+**Limitações conhecidas.** (i) Um chargeback numa das cobranças não derruba a
+cartinha enquanto houver outro `PAID`. (ii) `expiresAt` e o plano vêm do
+pedido que publicou a cartinha e não mudam: se ele for o estornado e a cartinha
+ficar apoiada na duplicata, a validade continua a do primeiro. (iii) Estorno
+parcial continua invisível no banco (o pedido segue `PAID`).
 
 ---
 
@@ -82,7 +109,8 @@ Tudo nesta seção é comportamento **confirmado** do código em `20c67c6`.
 - **Não existe detecção automática.** Nenhum log, alerta ou métrica distingue
   esse caso. Para o webhook, o desfecho é um `applied/PAID` comum. O Sentry só
   captura exceções, e aqui nada é lançado.
-- **Estornar a duplicata pode derrubar a cartinha.** Ver seção 1.
+- **Estornar a duplicata não derruba mais a cartinha** enquanto restar um
+  pedido `PAID` (resolvido em 2026-12-16 — ver seção 1).
 
 ### Alcance do problema
 
@@ -171,8 +199,8 @@ com testes de tempo, sem precedente no projeto.
    recusar com `conflict`.
 2. **Payload estruturado com a cobrança existente:** `orderId`, plano, valor e
    `pixExpiresAt`, para que o frontend consiga oferecer a retomada.
-3. **Correção da regra de acesso após `REFUNDED`/`CHARGED_BACK`** — a
-   subtarefa `ALTA` da seção 1.
+3. ~~**Correção da regra de acesso após `REFUNDED`/`CHARGED_BACK`**~~ —
+   **feita** em 2026-12-16 (seção 1); não precisa entrar neste PR.
 4. **Log estruturado** quando um pagamento aprovado encontra a cartinha **já
    publicada por outro pedido**. Não previne nada; transforma um incidente hoje
    invisível numa linha pesquisável.
@@ -264,8 +292,8 @@ Retomar quando ocorrer **o primeiro** destes eventos:
    colide de frente com esta pendência.
 5. **Antes de aumentar significativamente o tráfego.**
 
-A subtarefa `ALTA` da seção 1 tem gatilho próprio e mais cedo: **antes de
-qualquer divulgação comercial.**
+A subtarefa `ALTA` da seção 1 tinha gatilho próprio (antes de qualquer
+divulgação comercial) e já foi **resolvida**.
 
 ---
 
@@ -283,7 +311,7 @@ qualquer divulgação comercial.**
 - Nenhum pedido é cancelado automaticamente; nenhuma chamada de cancelamento
   ou estorno é feita ao provedor.
 
-### Acesso após estorno
+### Acesso após estorno (já atendido — seção 1)
 
 - Cartinha com dois pedidos resolvidos, sendo um estornado e **um ainda
   `PAID`**, **continua acessível**.
@@ -309,7 +337,7 @@ qualquer divulgação comercial.**
 **Backend (integração, banco local):** recusa com cobrança viva; permissão sem
 cobrança viva; liberação após vencimento; payload de conflito correto; cartinha
 com dois resolvidos e um `PAID` continua acessível; cartinha com único pedido
-estornado continua bloqueada; envio de `date_of_expiration` no corpo (asserção
+estornado continua bloqueada (os dois já cobertos — seção 1); envio de `date_of_expiration` no corpo (asserção
 sobre o `fetch` falso, como já se faz nos testes do adapter).
 
 **Frontend (componente):** conflito renderiza plano, valor e validade;
@@ -335,7 +363,7 @@ Números de linha **mudam**; os nomes abaixo são o que deve ser procurado.
 | Finalização e publicação do pagamento | `src/server/orderService.ts` | `finalizeOrderAsPaid` |
 | E-mail de confirmação (outbox por pedido) | `src/server/orderService.ts` | `deliverPublishedEmail` |
 | Guard idempotente da publicação | `src/server/cartService.ts` | `publishCartWithClient` |
-| **Regra de acesso após estorno (subtarefa ALTA)** | `src/server/cartService.ts` | `findReversedOrderStatus`, `getPublicCart` |
+| Regra de acesso após estorno (resolvida — seção 1) | `src/server/cartService.ts` | `findReversedOrderStatus`, `getPublicCart` |
 | Transições de status do provedor | `src/server/payment/mercadoPagoStatus.ts` | `shouldApplyTransition` |
 | Interface do provedor (sem cancelar/estornar) | `src/server/payment/PaymentProvider.ts` | `PaymentProvider` |
 | Criação do Pix; ausência de `date_of_expiration` | `src/server/payment/mercadopago.ts` | `createPayment` (ramo `PIX`), `API_BASE` |
