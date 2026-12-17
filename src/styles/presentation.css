@@ -1367,7 +1367,7 @@
   }
 
   .ps-fx[data-play] .ps-fx__spark {
-    animation: ps-spark var(--t) ease-in-out var(--d) 2 both;
+    animation: ps-spark var(--t) ease-in-out calc(var(--d) + var(--fx-delay, 0s)) 2 both;
   }
 }
 
@@ -2160,6 +2160,374 @@
 
 .ps-xm-tag[data-size="xxs"] .ps-xm-tag__text {
   font-size: calc(2.5 * var(--u));
+}
+
+/* ---- Antes do toque: um brilho, a etiqueta balança, o lacre chama ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  .ps-stage[data-state="closed"] .ps-xm-sheen::after {
+    animation: ps-xm-sheen 1.5s ease-in-out 0.8s 1 both;
+  }
+
+  .ps-stage[data-state="closed"] .ps-xm-tag {
+    animation: ps-xm-tag-sway 2.2s ease-in-out 1.6s 1 both;
+  }
+
+  /* ---- O toque: desfaz o laço, solta a fita, abre o envelope (2,5 s) ---- */
+  .ps-stage[data-state="opening"] .ps-xm-wrap {
+    visibility: visible;
+  }
+
+  .ps-stage[data-state="opening"] .ps-xm-sheen {
+    opacity: 0;
+  }
+
+  /* 0–0,75 s: o nó reage ao toque e se solta. */
+  .ps[data-style="natal-laco"] .ps-stage[data-state="opening"] .ps-seal {
+    animation: ps-xm-knot 0.75s ease-in-out both;
+  }
+
+  /* 0,1–0,7 s: as alças incham de leve e se recolhem para o nó. */
+  .ps-stage[data-state="opening"] .ps-xm-loop--l {
+    animation: ps-xm-loop-l 0.6s ease-in-out 0.1s both;
+  }
+
+  .ps-stage[data-state="opening"] .ps-xm-loop--r {
+    animation: ps-xm-loop-r 0.6s ease-in-out 0.14s both;
+  }
+
+  /* 0,4–1,0 s: as pontas se soltam e escorregam para os lados. */
+  .ps-stage[data-state="opening"] .ps-xm-tail--l {
+    animation: ps-xm-tail-l 0.6s cubic-bezier(0.45, 0, 0.7, 0.6) 0.4s both;
+  }
+
+  .ps-stage[data-state="opening"] .ps-xm-tail--r {
+    animation: ps-xm-tail-r 0.6s cubic-bezier(0.45, 0, 0.7, 0.6) 0.44s both;
+  }
+
+  /* 0,45–1,0 s: a etiqueta cai com o barbante. */
+  .ps-stage[data-state="opening"] .ps-xm-tag {
+    animation: ps-xm-tag-fall 0.55s cubic-bezier(0.5, 0, 0.8, 0.5) 0.45s both;
+  }
+
+  .ps-stage[data-state="opening"] .ps-xm-twine {
+    animation: ps-xm-fade 0.4s ease-in 0.45s both;
+  }
+
+  /* 0,65–1,25 s: a fita desliza para fora, para os lados (sai pela borda). */
+  .ps-stage[data-state="opening"] .ps-xm-band--l {
+    animation: ps-xm-band-l 0.6s cubic-bezier(0.45, 0, 0.7, 0.2) 0.65s both;
+  }
+
+  .ps-stage[data-state="opening"] .ps-xm-band--r {
+    animation: ps-xm-band-r 0.6s cubic-bezier(0.45, 0, 0.7, 0.2) 0.65s both;
+  }
+
+  .ps-stage[data-state="opening"] .ps-xm-band--t {
+    animation: ps-xm-band-t 0.55s cubic-bezier(0.45, 0, 0.7, 0.2) 0.7s both;
+  }
+
+  .ps-stage[data-state="opening"] .ps-xm-band--b {
+    animation: ps-xm-band-b 0.55s cubic-bezier(0.45, 0, 0.7, 0.2) 0.7s both;
+  }
+
+  /* 1,2–2,5 s: a abertura tradicional, só mais tarde. */
+  .ps[data-style="natal-laco"] .ps-stage[data-state="opening"] .ps-flap-out {
+    animation-delay: 1.2s;
+  }
+
+  .ps[data-style="natal-laco"] .ps-stage[data-state="opening"] .ps-flap-in {
+    animation-delay: 1.62s;
+  }
+
+  .ps[data-style="natal-laco"] .ps-stage[data-state="opening"] .ps-letter {
+    animation-duration: 0.85s;
+    animation-delay: 1.65s;
+  }
+}
+
+/* Sem movimento: o embrulho nunca aparece no meio da abertura (ela é pulada). */
+@media (prefers-reduced-motion: reduce) {
+  .ps-stage[data-state="opening"] .ps-xm-wrap {
+    visibility: hidden;
+  }
+}
+
+@keyframes ps-xm-sheen {
+  0% {
+    opacity: 0;
+    transform: translateX(-110%);
+  }
+
+  20% {
+    opacity: 1;
+  }
+
+  80% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translateX(360%);
+  }
+}
+
+@keyframes ps-xm-tag-sway {
+  0%,
+  100% {
+    transform: rotate(-8deg);
+  }
+
+  30% {
+    transform: rotate(-3deg);
+  }
+
+  60% {
+    transform: rotate(-11deg);
+  }
+
+  82% {
+    transform: rotate(-6.5deg);
+  }
+}
+
+@keyframes ps-xm-knot {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  20% {
+    opacity: 1;
+    transform: scale(1.16);
+  }
+
+  40% {
+    opacity: 1;
+    transform: scale(0.94) rotate(-4deg);
+  }
+
+  75% {
+    opacity: 1;
+    transform: translateY(calc(-2 * var(--u))) scale(0.8) rotate(-12deg);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translateY(calc(-3 * var(--u))) scale(0.7) rotate(-16deg);
+  }
+}
+
+@keyframes ps-xm-loop-l {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  25% {
+    opacity: 1;
+    transform: scale(1.1, 0.9);
+  }
+
+  80% {
+    opacity: 1;
+    transform: scale(0.3) rotate(28deg);
+  }
+
+  100% {
+    opacity: 0;
+    transform: scale(0.1) rotate(28deg);
+  }
+}
+
+@keyframes ps-xm-loop-r {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  25% {
+    opacity: 1;
+    transform: scale(1.1, 0.9);
+  }
+
+  80% {
+    opacity: 1;
+    transform: scale(0.3) rotate(-28deg);
+  }
+
+  100% {
+    opacity: 0;
+    transform: scale(0.1) rotate(-28deg);
+  }
+}
+
+@keyframes ps-xm-tail-l {
+  0% {
+    opacity: 1;
+    transform: none;
+  }
+
+  60% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(-14%, 4%) rotate(26deg);
+  }
+}
+
+@keyframes ps-xm-tail-r {
+  0% {
+    opacity: 1;
+    transform: none;
+  }
+
+  60% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(14%, 4%) rotate(-26deg);
+  }
+}
+
+@keyframes ps-xm-tag-fall {
+  0% {
+    opacity: 1;
+    transform: rotate(-8deg);
+  }
+
+  40% {
+    opacity: 1;
+    transform: translateY(calc(1 * var(--u))) rotate(4deg);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(calc(3 * var(--u)), calc(9 * var(--u))) rotate(16deg);
+  }
+}
+
+@keyframes ps-xm-fade {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes ps-xm-band-l {
+  0% {
+    transform: none;
+  }
+
+  100% {
+    transform: translateX(-52%);
+  }
+}
+
+@keyframes ps-xm-band-r {
+  0% {
+    transform: none;
+  }
+
+  100% {
+    transform: translateX(52%);
+  }
+}
+
+@keyframes ps-xm-band-t {
+  0% {
+    transform: none;
+  }
+
+  100% {
+    transform: translateY(-57%);
+  }
+}
+
+@keyframes ps-xm-band-b {
+  0% {
+    transform: none;
+  }
+
+  100% {
+    transform: translateY(46%);
+  }
+}
+
+/* ---- Estrelas e neve de papel (efeitos) ---------------------------------- */
+.ps-fx__star {
+  width: calc(28px * var(--k));
+}
+
+.ps-fx__flake {
+  width: calc(28px * var(--k));
+}
+
+/* Contorno e sombra curta: o floco de papel branco aparece sobre o fundo creme. */
+.ps-fx__flake svg {
+  filter: drop-shadow(0 1px 2px rgba(80, 50, 30, 0.65));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ps-fx[data-play] .ps-fx__star {
+    animation: ps-star-drift var(--t) cubic-bezier(0.3, 0.1, 0.5, 1) calc(var(--d) + var(--fx-delay, 0s)) 1 both;
+  }
+
+  .ps-fx[data-play] .ps-fx__flake {
+    animation: ps-flake-fall var(--t) linear calc(var(--d) + var(--fx-delay, 0s)) 1 both;
+  }
+}
+
+@keyframes ps-star-drift {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -10vh, 0) rotate(0) scale(0.6);
+  }
+
+  12% {
+    opacity: 1;
+    transform: translate3d(calc(-2vw * var(--k)), 4vh, 0) rotate(calc(var(--r) * 0.15)) scale(1);
+  }
+
+  50% {
+    transform: translate3d(calc(3vw * var(--k)), 46vh, 0) rotate(calc(var(--r) * 0.55));
+  }
+
+  85% {
+    opacity: 0.95;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(-1vw * var(--k)), 102vh, 0) rotate(var(--r));
+  }
+}
+
+@keyframes ps-flake-fall {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -8vh, 0) rotate(0);
+  }
+
+  10% {
+    opacity: 1;
+  }
+
+  50% {
+    transform: translate3d(calc(2.5vw * var(--k)), 48vh, 0) rotate(calc(var(--r) * 0.5));
+  }
+
+  88% {
+    opacity: 0.9;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(-1.5vw * var(--k)), 104vh, 0) rotate(var(--r));
+  }
 }
 
 /* ---- Folha aberta: creme com filete dourado e detalhe romã --------------- */

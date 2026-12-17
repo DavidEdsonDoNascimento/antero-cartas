@@ -1,5 +1,6 @@
 /**
- * Efeitos da abertura: pétalas, borboletas ou brilho.
+ * Efeitos da abertura: pétalas, borboletas, brilho, estrelas de papel ou neve
+ * de papel.
  *
  * - Toca UMA vez (≈4–5 s) quando `play` liga (`data-play`) e some
  *   sozinho: nada fica se mexendo enquanto a pessoa lê (WCAG 2.2.2).
@@ -14,6 +15,7 @@
 import type { CSSProperties } from "react";
 import type { EffectId, PresentationId } from "@/content/presentation/presets";
 import { Butterfly, LoosePetal, Sparkle } from "./decor";
+import { PaperSnowflake, PaperStar, STAR_COLORS } from "./seasonal/natalDecor";
 
 const PETALS: Partial<Record<PresentationId, [string, string]>> = {
   "papel-luz": ["#f3d3d8", "#d99aa6"],
@@ -21,6 +23,7 @@ const PETALS: Partial<Record<PresentationId, [string, string]>> = {
   noturno: ["#b0465f", "#6a1a30"],
   floral: ["#fbe0e8", "#e8a6b9"],
   delicado: ["#efe4d2", "#cdb89a"],
+  "natal-laco": ["#d9606f", "#8a2534"],
 };
 
 const WINGS: Partial<Record<PresentationId, [string, string]>> = {
@@ -29,6 +32,7 @@ const WINGS: Partial<Record<PresentationId, [string, string]>> = {
   noturno: ["#e9cf91", "#a77d3a"],
   floral: ["#f7c6d4", "#c9718a"],
   delicado: ["#f1e6d2", "#b49a74"],
+  "natal-laco": ["#ecd08e", "#b8893e"],
 };
 
 const SPARKS: Partial<Record<PresentationId, string>> = {
@@ -37,15 +41,15 @@ const SPARKS: Partial<Record<PresentationId, string>> = {
   noturno: "#f1dca8",
   floral: "#f2c66f",
   delicado: "#c2ab84",
+  "natal-laco": "#c79a45",
 };
 
 /**
- * Efeitos que esta camada sabe desenhar. Os demais ids de `EFFECT_IDS` (estrelas,
- * neve, confete) estão reservados para os temas comemorativos e ainda não
- * desenham nada; o teste de presets impede que um estilo `ready` os ofereça
- * antes de existirem aqui.
+ * Efeitos que esta camada sabe desenhar. `confete` ainda está reservado (tema de
+ * Ano-Novo) e não desenha nada; o teste de presets impede que um estilo `ready`
+ * o ofereça antes de existir aqui.
  */
-export const RENDERED_EFFECTS: readonly EffectId[] = ["none", "petalas", "borboletas", "brilho"];
+export const RENDERED_EFFECTS: readonly EffectId[] = ["none", "petalas", "borboletas", "brilho", "estrelas", "neve"];
 
 /**
  * Cores por estilo. `Partial`: estilo registrado e ainda não desenhado usa as do
@@ -70,6 +74,22 @@ const SPARK_SPOTS: [number, number, number, number, number][] = [
   [46, 1.3, 1.6, 0, 1.1], [72, 1.5, 1.8, 0, 0.7], [30, 1.8, 1.5, 0, 0.9], [58, 2, 1.7, 0, 1],
 ];
 
+/**
+ * Estrelas de papel (9): descem devagar, girando pouco, cada uma de uma cor do
+ * Natal. Começam nas laterais e no alto, para passar pelas margens da carta.
+ */
+const STAR_SPOTS: [number, number, number, number, number][] = [
+  [6, 0, 4.6, 140, 1], [86, 0.25, 5, -120, 1.15], [20, 0.55, 4.8, 100, 0.8], [72, 0.8, 4.4, -150, 0.9],
+  [40, 0.35, 5.2, 90, 0.75], [93, 1.05, 4.7, 130, 0.85], [12, 1.3, 5, -110, 1.05], [58, 1.5, 4.5, 120, 0.7],
+  [30, 1.75, 4.9, -90, 0.9],
+];
+/** Flocos de papel recortado (10): caem mais retos e mais devagar que as pétalas. */
+const FLAKE_SPOTS: [number, number, number, number, number][] = [
+  [8, 0, 5.4, 90, 1], [24, 0.5, 5.8, -70, 0.75], [40, 0.2, 5.2, 80, 0.9], [56, 0.8, 6, -90, 1.1],
+  [70, 0.35, 5.5, 70, 0.8], [86, 0.65, 5.7, -80, 1], [94, 1.2, 5.3, 60, 0.7], [16, 1.4, 5.9, -60, 0.9],
+  [48, 1.6, 5.4, 90, 0.75], [78, 1.9, 5.6, -70, 0.85],
+];
+
 function spot([x, delay, dur, rot, scale]: [number, number, number, number, number], i: number): CSSProperties {
   return {
     "--x": `${x}%`,
@@ -86,17 +106,29 @@ export function EffectsLayer({
   style,
   uid,
   play,
+  delayMs,
 }: {
   effect: EffectId;
   style: PresentationId;
   uid: string;
   /** Liga a animação (uma vez). Desligado, nada aparece. */
   play: boolean;
+  /**
+   * Atraso extra de todo o efeito (ms), para quando ele liga junto com a
+   * abertura e deve começar no meio dela. Vale para brilho, estrelas e neve.
+   */
+  delayMs?: number;
 }) {
   // Sem efeito, ou efeito reservado que ainda não tem desenho: nada no HTML.
   if (effect === "none" || !RENDERED_EFFECTS.includes(effect)) return null;
   return (
-    <div className="ps-fx" data-effect={effect} data-play={play || undefined} aria-hidden="true">
+    <div
+      className="ps-fx"
+      data-effect={effect}
+      data-play={play || undefined}
+      style={delayMs ? ({ "--fx-delay": `${delayMs}ms` } as CSSProperties) : undefined}
+      aria-hidden="true"
+    >
       {effect === "petalas" &&
         PETAL_SPOTS.map((s, i) => (
           <span key={i} className="ps-fx__item ps-fx__petal" style={spot(s, i)}>
@@ -113,6 +145,18 @@ export function EffectsLayer({
         SPARK_SPOTS.map((s, i) => (
           <span key={i} className="ps-fx__item ps-fx__spark" style={spot(s, i)}>
             <Sparkle color={SPARKS[style] ?? SPARKS["papel-luz"]!} />
+          </span>
+        ))}
+      {effect === "estrelas" &&
+        STAR_SPOTS.map((s, i) => (
+          <span key={i} className="ps-fx__item ps-fx__star" style={spot(s, i)}>
+            <PaperStar colors={STAR_COLORS[i % STAR_COLORS.length]} />
+          </span>
+        ))}
+      {effect === "neve" &&
+        FLAKE_SPOTS.map((s, i) => (
+          <span key={i} className="ps-fx__item ps-fx__flake" style={spot(s, i)}>
+            <PaperSnowflake color="#fffdf8" />
           </span>
         ))}
     </div>

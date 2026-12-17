@@ -140,8 +140,12 @@ export interface PresentationPreset {
    * nunca a animação característica do estilo (fita, amanhecer…).
    */
   effects: { default: EffectId; allowed: readonly EffectId[] };
-  /** Abertura com tempo próprio (ms, até `MAX_OPENING_MS`). Sem isso, `DEFAULT_OPENING_MS`. */
-  opening?: { ms: number };
+  /**
+   * Abertura com tempo próprio (ms, até `MAX_OPENING_MS`). Sem isso, `DEFAULT_OPENING_MS`.
+   * `effectsAt`: o efeito começa DURANTE a abertura, tantos ms depois do toque
+   * (e continua com a carta aberta). Sem isso, só começa com a carta aberta.
+   */
+  opening?: { ms: number; effectsAt?: number };
   /** Agrupamento no seletor (selo discreto sobre a miniatura). */
   group?: PresetGroup;
 }
@@ -398,11 +402,11 @@ export const presets: readonly PresentationPreset[] = [
     effects: { default: "brilho", allowed: ["none", "brilho", "petalas"] },
   },
   /*
-   * Temas comemorativos: só a FUNDAÇÃO (PR 1). Cores provisórias (válidas no
-   * teste de contraste), sem cena, enfeite ou efeito próprios ainda. Com
-   * `ready: false` nada disto chega ao cliente: o editor não oferece e o
-   * servidor recusa gravar. O efeito padrão provisório é o "Brilho", que já
-   * existe; o definitivo sai do PR visual de cada tema.
+   * Temas comemorativos. Com `ready: false` nada disto chega ao cliente: o
+   * editor não oferece e o servidor recusa gravar. Natal: cena, embrulho
+   * (`seasonal/GiftWrap`), abertura própria e "Estrelas de papel" desenhados,
+   * aguardando a liberação. Ano-Novo: só a fundação (cores provisórias, sem
+   * cena nem efeito próprios).
    */
   {
     id: "natal-laco",
@@ -455,7 +459,10 @@ export const presets: readonly PresentationPreset[] = [
       onButton: "#ffffff",
       dark: false,
     },
-    effects: { default: "brilho", allowed: ["none", "estrelas", "neve", "brilho"] },
+    effects: { default: "estrelas", allowed: ["none", "estrelas", "neve", "brilho"] },
+    // Desfazer o laço antes de abrir o envelope pede mais tempo que os 1900 ms padrão.
+    // As estrelas de papel começam quando a aba se abre (acompanham a carta subindo).
+    opening: { ms: 2500, effectsAt: 1500 },
   },
   {
     id: "ano-novo-amanhecer",
@@ -524,6 +531,11 @@ export function isPresentationId(value: unknown): value is PresentationId {
  */
 export function isSelectablePresentation(value: unknown): value is PresentationId {
   return typeof value === "string" && byId.get(value)?.ready === true;
+}
+
+/** Em quantos ms depois do toque o efeito começa, se começa durante a abertura (senão `null`: só com a carta aberta). */
+export function effectsDuringOpeningAt(preset: PresentationPreset): number | null {
+  return preset.opening?.effectsAt ?? null;
 }
 
 /** Quanto dura a abertura do estilo, em ms (o padrão quando não declara). */

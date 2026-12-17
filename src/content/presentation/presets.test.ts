@@ -179,12 +179,12 @@ describe("resolução", () => {
     expect(resolveExperience({ presentation: "natal-laco" })).toMatchObject({
       kind: "presentation",
       preset: { id: "natal-laco" },
-      effect: "brilho",
+      effect: "estrelas",
     });
-    // Efeito reservado e permitido pelo tema: a resolução aceita (o desenho vem no PR do tema).
-    expect(resolveEffect(getPreset("natal-laco"), { v: 1, effect: "estrelas" })).toBe("estrelas");
-    // Efeito de outro tema: cai no padrão.
-    expect(resolveEffect(getPreset("natal-laco"), { v: 1, effect: "confete" })).toBe("brilho");
+    // Efeito permitido pelo tema: a resolução aceita.
+    expect(resolveEffect(getPreset("natal-laco"), { v: 1, effect: "neve" })).toBe("neve");
+    // Efeito de outro tema: cai no padrão do Natal ("Estrelas de papel").
+    expect(resolveEffect(getPreset("natal-laco"), { v: 1, effect: "confete" })).toBe("estrelas");
   });
 
   it("tema legado → estilo mais próximo", () => {
