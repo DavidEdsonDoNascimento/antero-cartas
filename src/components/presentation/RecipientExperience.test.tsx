@@ -356,7 +356,8 @@ describe("indicador flutuante de música (sem duplicar o selo)", () => {
     expect(musicTag()).not.toBeNull();
     expect(closedBadge()).toBeNull();
     act(() => envelopeButton().click());
-    act(() => vi.advanceTimersByTime(2000));
+    // Cada estilo abre no seu tempo (o Natal desfaz o laço antes: 2500 ms).
+    act(() => vi.advanceTimersByTime(openingMs(getPreset(style))));
     expect(openedBadge()).not.toBeNull();
   });
 });

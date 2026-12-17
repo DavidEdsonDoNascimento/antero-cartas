@@ -1,6 +1,6 @@
 /**
- * Estilo `ready: false` não pode ser escolhido pelo servidor (D81, PR 1 dos
- * temas comemorativos). O Zod aceita todo id registrado; quem fecha a escolha é
+ * Estilo `ready: false` não pode ser escolhido pelo servidor (D81, temas
+ * comemorativos). Hoje: Natal liberado, Ano-Novo ainda em preparação. O Zod aceita todo id registrado; quem fecha a escolha é
  * o `cartService`, nos dois caminhos de escrita do rascunho:
  * - `createDraft` (POST /api/carts, com o patch inicial);
  * - `updateDraft` (PATCH /api/carts/[id], o autosave).
@@ -81,7 +81,8 @@ beforeEach(() => {
 
 describe("pré-condições do registro", () => {
   it("há estilos registrados e ainda não prontos, e o Zod os aceita (por isso a regra vive no serviço)", () => {
-    expect(NOT_READY).toEqual(["natal-laco", "ano-novo-amanhecer"]);
+    expect(NOT_READY).toEqual(["ano-novo-amanhecer"]);
+    expect(READY).toContain("natal-laco");
     for (const id of NOT_READY) {
       expect(PRESENTATION_IDS).toContain(id);
       expect(draftUpdateSchema.safeParse({ presentation: id }).success).toBe(true);
@@ -123,7 +124,7 @@ describe("updateDraft", () => {
   it("recusa também no patch completo do autosave (estilo + efeito + texto juntos)", async () => {
     db.findUnique.mockResolvedValue(row());
     const body = {
-      presentation: "natal-laco",
+      presentation: "ano-novo-amanhecer",
       theme: "celebracao",
       presentationOptions: { v: 1, effect: "brilho" },
       message: "Texto novo",
@@ -146,13 +147,30 @@ describe("updateDraft", () => {
     expect(db.updateMany).toHaveBeenCalledOnce();
   });
 
+  it("Natal liberado: o patch completo do autosave (estilo + efeito padrão + texto) grava", async () => {
+    db.findUnique.mockResolvedValue(row());
+    const body = {
+      presentation: "natal-laco",
+      theme: "celebracao",
+      presentationOptions: { v: 1, effect: "estrelas" },
+      message: "Texto novo",
+      clientUpdatedAt: "2026-12-16T12:00:00.000Z",
+    };
+    await updateDraft("cart_1", TOKEN, parsed(body));
+    expect(db.updateMany).toHaveBeenCalledOnce();
+    expect(db.updateMany.mock.calls[0][0].data).toMatchObject({
+      presentation: "natal-laco",
+      presentationOptions: { v: 1, effect: "estrelas" },
+    });
+  });
+
   it("rascunho que já tem um estilo que deixou de estar pronto continua salvando o texto (reenviar não é escolher)", async () => {
-    db.findUnique.mockResolvedValue(row({ presentation: "natal-laco", presentationOptions: { v: 1, effect: "brilho" } }));
-    await updateDraft("cart_1", TOKEN, parsed({ presentation: "natal-laco", message: "Outro texto" }));
+    db.findUnique.mockResolvedValue(row({ presentation: "ano-novo-amanhecer", presentationOptions: { v: 1, effect: "brilho" } }));
+    await updateDraft("cart_1", TOKEN, parsed({ presentation: "ano-novo-amanhecer", message: "Outro texto" }));
     expect(db.updateMany).toHaveBeenCalledOnce();
   });
 
-  it("efeito reservado (ainda sem desenho) não é aceito em nenhum estilo publicado", async () => {
+  it("efeitos dos temas comemorativos (estrelas, neve, confete) não são aceitos nos estilos publicados", async () => {
     for (const effect of ["estrelas", "neve", "confete"]) {
       db.findUnique.mockResolvedValue(row());
       await expect(
@@ -164,7 +182,7 @@ describe("updateDraft", () => {
 
   it("token inválido continua sendo recusado antes de qualquer regra de estilo", async () => {
     db.findUnique.mockResolvedValue(row());
-    await expect(updateDraft("cart_1", "outro", parsed({ presentation: "natal-laco" }))).rejects.toMatchObject({
+    await expect(updateDraft("cart_1", "outro", parsed({ presentation: "ano-novo-amanhecer" }))).rejects.toMatchObject({
       code: "unauthorized",
     });
   });

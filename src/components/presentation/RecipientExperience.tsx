@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { openingMs, type EffectId, type PresentationPreset } from "@/content/presentation/presets";
+import { effectsDuringOpeningAt, openingMs, type EffectId, type PresentationPreset } from "@/content/presentation/presets";
 import { LetterSheet, type LetterContent } from "@/components/letter/LetterSheet";
 import { OpenCardMusic } from "@/components/card/CardExperience";
 import { CardCreateInvite } from "@/components/card/CardCreateInvite";
@@ -86,6 +86,7 @@ export function RecipientExperience({
   const timer = useRef<number | null>(null);
   const recipient = letter.recipientName.trim();
   const theme = preset.letter;
+  const fxAt = effectsDuringOpeningAt(preset);
 
   useEffect(() => {
     // Só no navegador (o servidor não conhece o aparelho): sem isso o HTML não hidrata igual.
@@ -208,7 +209,17 @@ export function RecipientExperience({
         <style>{".ps-open[hidden]{display:flex!important}.ps-closed{display:none!important}"}</style>
       </noscript>
 
-      <EffectsLayer effect={effect} style={preset.id} uid={fxUid} play={stage === "open"} />
+      {/* O efeito toca com a carta aberta; um estilo pode começá-lo durante a
+          abertura (`opening.effectsAt`, ex.: as estrelas do Natal acompanham a carta subindo). */}
+      <EffectsLayer
+        effect={effect}
+        style={preset.id}
+        uid={fxUid}
+        play={stage === "open" || (stage === "opening" && fxAt !== null)}
+        // Mesmo atraso nos dois estados: trocar no meio reiniciaria a animação. (Abrindo
+        // direto, por movimento reduzido, o efeito nem aparece.)
+        delayMs={fxAt ?? undefined}
+      />
 
       {/* O indicador flutuante de música só entra com a carta aberta: com o envelope
           fechado (e durante a abertura) o aviso de música é o selo "Uma música

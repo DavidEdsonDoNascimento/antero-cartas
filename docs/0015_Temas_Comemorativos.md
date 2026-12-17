@@ -132,3 +132,30 @@ No PR do tema (um por tema):
 Os testes impedem liberar um tema sem cena, sem cores de efeito ou oferecendo efeito sem desenho.
 Não há regra de calendário: os temas ficam disponíveis o ano todo; a ordem do seletor é a de
 `PICKER_ORDER`, mudada por commit quando se quiser.
+
+## 8. Natal — "Laço de Presente" (liberado)
+
+Estado: **`ready: true`** depois da aprovação visual. Aparece no seletor logo depois de Papel e
+Luz, com o selo "Fim de ano"; o servidor aceita `natal-laco` e seus efeitos (estrelas, neve,
+brilho, sem efeito). O Ano-Novo continua `ready: false` e recusado, inclusive em requisições
+diretas à API (`presentationReady.routes.test.ts`). O desenho aprovado está travado em
+`__fixtures__/style-natal-laco.html` e `__fixtures__/natal-laco-preset.json`.
+
+| Parte | Onde |
+| --- | --- |
+| Cena (fim de tarde quente, linho cru, pinho, laranja seca, canela, bolinhas douradas, estrelas de papel penduradas; fita desfeita na mesa só com a carta aberta) | `Scene.tsx` (`NatalLaco`), peças em `seasonal/natalDecor.tsx`, CSS em `presentation.css` ("Natal — Laço de Presente") |
+| Embrulho do envelope (fita de cetim em cruz, laço com o lacre dourado no nó, pontas em "V", etiqueta com o nome) | `seasonal/GiftWrap.tsx`, entra pelo `dressing` |
+| Ponto único de montagem do envelope | `seasonal/envelopeDressing.tsx` (`envelopeFront`): `/c/[slug]` e `OpeningPreview`. Para os cinco estilos devolve só `{ label }` (HTML idêntico) |
+| Abertura (2500 ms): laço reage → alças recolhem → pontas e etiqueta caem → fita sai pelas bordas → aba abre → carta sobe | CSS (`ps-xm-*`), `opening: { ms: 2500, effectsAt: 1500 }` |
+| "Estrelas de papel" (9, padrão), "Neve de papel" (10), "Brilho", "Sem efeito" | `EffectsLayer.tsx` |
+| Efeito começando durante a abertura | `opening.effectsAt` + `EffectsLayer delayMs` (opcional; estilos publicados sem mudança) |
+| Folha aberta (filete dourado, detalhe romã, ornamento com fios) | CSS sob `.ps[data-style="natal-laco"]` |
+| Miniatura do seletor (papel kraft com fita e laço) | CSS sob `.ps-thumb[data-style="natal-laco"]` |
+| `/presente/` | envelope aberto sem embrulho; a fita aparece desfeita sobre a mesa |
+
+Sem movimento (preferência do sistema): o envelope embrulhado fica parado e o toque abre a
+carta direto. Aparelho modesto (`data-lowfx`): sem partículas; a abertura continua.
+
+Testes: `seasonal/natalTheme.test.tsx` (cena, embrulho, coreografia, tempo, efeitos, música,
+fotos, prévias, movimento reduzido, acessibilidade, preservação) e
+`seasonal/natalPicker.test.tsx` (miniatura no seletor).

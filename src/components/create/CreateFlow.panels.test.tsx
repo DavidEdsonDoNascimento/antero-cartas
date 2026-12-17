@@ -492,22 +492,52 @@ describe("prévia da música: para quando a pessoa sai do painel", () => {
   });
 });
 
-describe("Estilo: os cinco publicados, nada em preparação (D81)", () => {
+describe("Estilo: os cinco publicados e o Natal, nada em preparação (D81)", () => {
   const styleGroup = () =>
     [...container.querySelectorAll("fieldset")].find((f) => f.querySelector("legend")?.textContent === "Estilo")!;
   const styleButtons = () => [...styleGroup().querySelectorAll("button")];
 
-  it("o seletor mostra só os cinco estilos prontos, na ordem de sempre, sem selo e sem Natal/Ano-Novo", async () => {
+  it("o seletor mostra o Natal depois do Papel e Luz, com o selo 'Fim de ano', e nada do Ano-Novo", async () => {
     await openEditor(CART, "/criar?etapa=ver");
+    // O selo fica dentro da miniatura, no mesmo botão: "Fim de ano" + "Natal".
     expect(styleButtons().map((b) => b.textContent)).toEqual([
       "Papel e Luz",
+      "Fim de anoNatal",
       "Romântico",
       "Romântico Noturno",
       "Floral",
       "Delicado",
     ]);
-    expect(styleGroup().textContent).not.toMatch(/Natal|Ano-Novo|Fim de ano/);
-    expect(container.querySelector('[data-testid="style-group-badge"]')).toBeNull();
+    expect(styleGroup().textContent).not.toMatch(/Ano-Novo/);
+    expect(container.querySelectorAll('[data-testid="style-group-badge"]')).toHaveLength(1);
+  });
+
+  it("escolher o Natal grava estilo, tema legado e 'Estrelas de papel'; os efeitos do tema gravam também", async () => {
+    await openEditor(CART, "/criar?etapa=ver");
+    await click("Natal", styleGroup());
+    await tick(2000);
+    expect(lastSaved("presentation")).toBe("natal-laco");
+    expect(lastSaved("theme")).toBe("celebracao");
+    expect(lastSaved("presentationOptions")).toEqual({ v: 1, effect: "estrelas" });
+    expect(container.querySelector<HTMLElement>('[data-testid="letter-preview"]')?.dataset.style).toBe("natal-laco");
+    const effects = [...container.querySelectorAll("fieldset")].find(
+      (f) => f.querySelector("legend")?.textContent === "Efeito ao abrir",
+    )!;
+    expect([...effects.querySelectorAll("button")].map((b) => b.textContent)).toEqual([
+      "Sem efeito",
+      "Estrelas de papel (padrão)",
+      "Neve de papel",
+      "Brilho",
+    ]);
+    for (const [label, effect] of [
+      ["Neve de papel", "neve"],
+      ["Brilho", "brilho"],
+      ["Sem efeito", "none"],
+    ] as const) {
+      await click(label, effects);
+      await tick(2000);
+      expect(lastSaved("presentationOptions")).toEqual({ v: 1, effect });
+    }
   });
 
   it("trocar de estilo grava estilo, tema legado e o efeito padrão, e a prévia acompanha", async () => {

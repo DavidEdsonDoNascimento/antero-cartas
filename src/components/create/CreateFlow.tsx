@@ -35,6 +35,7 @@ import { track } from "@/lib/analytics";
 import { site } from "@/config/site";
 import { Scene } from "@/components/presentation/Scene";
 import { Envelope } from "@/components/presentation/Envelope";
+import { envelopeFront } from "@/components/presentation/seasonal/envelopeDressing";
 import { RecipientExperience } from "@/components/presentation/RecipientExperience";
 import { CreateFlowSkeleton } from "./CreateFlowSkeleton";
 import { CounterField, PhotosField, type UploadStatus } from "./StepPersonalize";
@@ -795,7 +796,13 @@ function OpeningPreview({ cart, onClose }: { cart: Cart; onClose: () => void }) 
         preset={preset}
         effect={resolveEffect(preset, cart.presentationOptions)}
         scene={<Scene style={preset.id} uid="op" fixed />}
-        envelope={<Envelope palette={preset.envelope} uid="op-env" label={recipient ? `Para ${recipient}` : "Para você"} />}
+        envelope={(
+          <Envelope
+            palette={preset.envelope}
+            uid="op-env"
+            {...envelopeFront(preset.id, "op-env", recipient ? `Para ${recipient}` : "Para você")}
+          />
+        )}
         preview
         onClose={onClose}
       />

@@ -1,5 +1,20 @@
 # 0005 — ChangeLog · Antero Cartas
 
+## [Não lançado] — Tema Natal "Laço de Presente" — 2026-12-16
+
+### Adicionado
+- Estilo Natal (`natal-laco`) liberado no seletor, logo depois de Papel e Luz, com o selo
+  "Fim de ano": cena de fim de tarde (pinho, laranja seca, canela, bolinhas douradas, estrelas
+  de papel), envelope kraft embrulhado com fita de cetim, laço com lacre dourado e etiqueta com
+  o nome, e abertura própria de 2,5 s (o laço se desfaz antes de o envelope abrir) (docs/0015).
+- Efeitos "Estrelas de papel" (padrão do Natal) e "Neve de papel"; um estilo pode começar o
+  efeito durante a abertura (`opening.effectsAt`).
+- `/presente/` do Natal: envelope aberto com a fita desfeita sobre a mesa.
+
+### Testes
+- Fixtures do Natal aprovado (HTML e tokens); requisições diretas à API continuam recusando o
+  Ano-Novo, ainda em preparação. As fixtures dos cinco estilos anteriores não mudaram.
+
 ## [Não lançado] — Temas comemorativos: fundação (Natal e Ano-Novo) — 2026-12-16
 
 ### Adicionado

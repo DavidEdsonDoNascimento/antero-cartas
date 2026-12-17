@@ -140,8 +140,12 @@ export interface PresentationPreset {
    * nunca a animação característica do estilo (fita, amanhecer…).
    */
   effects: { default: EffectId; allowed: readonly EffectId[] };
-  /** Abertura com tempo próprio (ms, até `MAX_OPENING_MS`). Sem isso, `DEFAULT_OPENING_MS`. */
-  opening?: { ms: number };
+  /**
+   * Abertura com tempo próprio (ms, até `MAX_OPENING_MS`). Sem isso, `DEFAULT_OPENING_MS`.
+   * `effectsAt`: o efeito começa DURANTE a abertura, tantos ms depois do toque
+   * (e continua com a carta aberta). Sem isso, só começa com a carta aberta.
+   */
+  opening?: { ms: number; effectsAt?: number };
   /** Agrupamento no seletor (selo discreto sobre a miniatura). */
   group?: PresetGroup;
 }
@@ -398,17 +402,16 @@ export const presets: readonly PresentationPreset[] = [
     effects: { default: "brilho", allowed: ["none", "brilho", "petalas"] },
   },
   /*
-   * Temas comemorativos: só a FUNDAÇÃO (PR 1). Cores provisórias (válidas no
-   * teste de contraste), sem cena, enfeite ou efeito próprios ainda. Com
-   * `ready: false` nada disto chega ao cliente: o editor não oferece e o
-   * servidor recusa gravar. O efeito padrão provisório é o "Brilho", que já
-   * existe; o definitivo sai do PR visual de cada tema.
+   * Temas comemorativos. Natal (`ready: true`): cena, embrulho
+   * (`seasonal/GiftWrap`), abertura própria e "Estrelas de papel". Ano-Novo:
+   * só a fundação (cores provisórias, sem cena nem efeito próprios); com
+   * `ready: false` o editor não o oferece e o servidor recusa gravá-lo.
    */
   {
     id: "natal-laco",
     label: "Natal",
     description: "Um presente embrulhado com fita, para abrir com carinho",
-    ready: false,
+    ready: true,
     group: "fim-de-ano",
     legacyTheme: "celebracao",
     letter: {
@@ -440,8 +443,9 @@ export const presets: readonly PresentationPreset[] = [
       pocket: ["#cfae82", "#a57c4f"],
       liner: ["#9e2b3a", "#f3e3c8"],
       stitch: "#7a5a36",
-      seal: ["#c2414f", "#9e2b3a", "#5e1520"],
-      sealMark: "#f6e3cf",
+      // Lacre de cera dourada: é o nó do laço vermelho, e precisa se destacar dele.
+      seal: ["#f0d48e", "#c99a48", "#7a5420"],
+      sealMark: "#5e1520",
       shade: "#2a1408",
       labelInk: "#4a2a16",
     },
@@ -454,7 +458,10 @@ export const presets: readonly PresentationPreset[] = [
       onButton: "#ffffff",
       dark: false,
     },
-    effects: { default: "brilho", allowed: ["none", "estrelas", "neve", "brilho"] },
+    effects: { default: "estrelas", allowed: ["none", "estrelas", "neve", "brilho"] },
+    // Desfazer o laço antes de abrir o envelope pede mais tempo que os 1900 ms padrão.
+    // As estrelas de papel começam quando a aba se abre (acompanham a carta subindo).
+    opening: { ms: 2500, effectsAt: 1500 },
   },
   {
     id: "ano-novo-amanhecer",
@@ -523,6 +530,11 @@ export function isPresentationId(value: unknown): value is PresentationId {
  */
 export function isSelectablePresentation(value: unknown): value is PresentationId {
   return typeof value === "string" && byId.get(value)?.ready === true;
+}
+
+/** Em quantos ms depois do toque o efeito começa, se começa durante a abertura (senão `null`: só com a carta aberta). */
+export function effectsDuringOpeningAt(preset: PresentationPreset): number | null {
+  return preset.opening?.effectsAt ?? null;
 }
 
 /** Quanto dura a abertura do estilo, em ms (o padrão quando não declara). */

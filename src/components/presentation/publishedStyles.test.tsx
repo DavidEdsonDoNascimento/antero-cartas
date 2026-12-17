@@ -18,6 +18,7 @@ import { getPreset, type PresentationId } from "@/content/presentation/presets";
 import { Scene } from "./Scene";
 import { Envelope } from "./Envelope";
 import { EffectsLayer } from "./EffectsLayer";
+import { envelopeFront } from "./seasonal/envelopeDressing";
 import { PublicGiftView } from "@/components/share/PublicGiftView";
 
 const PUBLISHED: PresentationId[] = ["papel-luz", "romantico", "noturno", "floral", "delicado"];
@@ -25,12 +26,17 @@ const PUBLISHED: PresentationId[] = ["papel-luz", "romantico", "noturno", "flora
 /** Uma tag por linha: o diff de uma falha aponta o elemento que mudou. */
 const lines = (html: string) => html.replace(/></g, ">\n<") + "\n";
 
-function render(id: PresentationId): string {
+function render(id: PresentationId, front = false): string {
   const preset = getPreset(id);
+  // `front`: o envelope como `/c/` o monta (o Natal leva o embrulho com a etiqueta).
+  const envelope = front ? (
+    <Envelope palette={preset.envelope} uid="c-env" {...envelopeFront(id, "c-env", "Para Ana")} />
+  ) : (
+    <Envelope palette={preset.envelope} uid="c-env" label="Para Ana" />
+  );
   const parts = [
     "<!-- scene -->\n" + lines(renderToStaticMarkup(<Scene style={id} uid="c" fixed />)),
-    "<!-- envelope -->\n" +
-      lines(renderToStaticMarkup(<Envelope palette={preset.envelope} uid="c-env" label="Para Ana" />)),
+    "<!-- envelope -->\n" + lines(renderToStaticMarkup(envelope)),
   ];
   for (const effect of preset.effects.allowed) {
     parts.push(
@@ -45,6 +51,18 @@ describe.each(PUBLISHED)("estilo publicado %s", (id) => {
   it("cena, envelope e efeitos geram exatamente o HTML gravado antes da fundação", () => {
     const before = readFileSync(`src/components/presentation/__fixtures__/style-${id}.html`, "utf8");
     expect(render(id)).toBe(before);
+  });
+});
+
+/**
+ * Natal liberado: o desenho aprovado fica travado como os dos cinco publicados
+ * (cartas pagas passam a guardar `natal-laco`). Mudança intencional: regenere a
+ * fixture no mesmo commit e explique no PR.
+ */
+describe("Natal liberado", () => {
+  it("cena, envelope embrulhado e efeitos geram exatamente o HTML aprovado", () => {
+    const approved = readFileSync("src/components/presentation/__fixtures__/style-natal-laco.html", "utf8");
+    expect(render("natal-laco", true)).toBe(approved);
   });
 });
 
@@ -83,17 +101,13 @@ describe("pontos de extensão do envelope", () => {
 });
 
 describe("estilos ainda não desenhados", () => {
-  it.each(["natal-laco", "ano-novo-amanhecer"] as const)(
-    "%s: a cena cai na composição do Papel e Luz e efeitos reservados não desenham nada",
-    (id) => {
-      const scene = renderToStaticMarkup(<Scene style={id} uid="c" fixed />);
-      const papelLuz = renderToStaticMarkup(<Scene style="papel-luz" uid="c" fixed />);
-      expect(scene).toBe(papelLuz.replace('data-style="papel-luz"', `data-style="${id}"`));
-      for (const effect of ["estrelas", "neve", "confete"] as const) {
-        expect(renderToStaticMarkup(<EffectsLayer effect={effect} style={id} uid="fx" play />)).toBe("");
-      }
-    },
-  );
+  // O Natal ganhou cena e efeitos próprios (natalTheme.test.tsx); o Ano-Novo segue na fundação.
+  it("ano-novo-amanhecer: a cena cai na composição do Papel e Luz e o confete reservado não desenha nada", () => {
+    const scene = renderToStaticMarkup(<Scene style="ano-novo-amanhecer" uid="c" fixed />);
+    const papelLuz = renderToStaticMarkup(<Scene style="papel-luz" uid="c" fixed />);
+    expect(scene).toBe(papelLuz.replace('data-style="papel-luz"', 'data-style="ano-novo-amanhecer"'));
+    expect(renderToStaticMarkup(<EffectsLayer effect="confete" style="ano-novo-amanhecer" uid="fx" play />)).toBe("");
+  });
 });
 
 describe("prévia pública /presente/", () => {

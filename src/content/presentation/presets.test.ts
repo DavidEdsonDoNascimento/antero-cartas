@@ -26,7 +26,7 @@ import { EFFECT_COLOR_STYLES, RENDERED_EFFECTS } from "@/components/presentation
 
 /** Os cinco estilos publicados até a 2.0: cartas pagas guardam estes ids. */
 const PUBLISHED = ["papel-luz", "romantico", "noturno", "floral", "delicado"] as const;
-/** Temas comemorativos (D81): registrados na fundação, ainda em preparação. */
+/** Temas comemorativos (D81): Natal liberado, Ano-Novo em preparação. */
 const SEASONAL = ["natal-laco", "ano-novo-amanhecer"] as const;
 
 describe("registro de estilos", () => {
@@ -38,18 +38,18 @@ describe("registro de estilos", () => {
     expect(EFFECT_IDS).toEqual(["none", "petalas", "borboletas", "brilho", "estrelas", "neve", "confete"]);
   });
 
-  it("Papel e Luz é o padrão; os cinco publicados estão prontos e são os únicos selecionáveis", () => {
+  it("Papel e Luz é o padrão; selecionáveis: Papel e Luz, Natal e os outros quatro publicados", () => {
     expect(DEFAULT_PRESENTATION).toBe("papel-luz");
-    expect(selectablePresets().map((p) => p.id)).toEqual([...PUBLISHED]);
+    expect(selectablePresets().map((p) => p.id)).toEqual(["papel-luz", "natal-laco", "romantico", "noturno", "floral", "delicado"]);
     for (const id of PUBLISHED) expect(isSelectablePresentation(id)).toBe(true);
   });
 
-  it("os temas comemorativos estão registrados, mas em preparação (ready: false)", () => {
-    for (const id of SEASONAL) {
-      expect(getPreset(id).id).toBe(id);
-      expect(getPreset(id).ready).toBe(false);
-      expect(isSelectablePresentation(id)).toBe(false);
-    }
+  it("Natal liberado; Ano-Novo registrado, mas em preparação (ready: false)", () => {
+    expect(getPreset("natal-laco").ready).toBe(true);
+    expect(isSelectablePresentation("natal-laco")).toBe(true);
+    expect(getPreset("ano-novo-amanhecer").ready).toBe(false);
+    expect(isSelectablePresentation("ano-novo-amanhecer")).toBe(false);
+    for (const id of SEASONAL) expect(getPreset(id).id).toBe(id);
     expect(isSelectablePresentation("nao-existe")).toBe(false);
     expect(isSelectablePresentation(null)).toBe(false);
   });
@@ -120,6 +120,11 @@ describe("registro de estilos", () => {
     );
   });
 
+  it("Natal liberado: tokens travados como os aprovados (cartas pagas passam a guardar o id)", () => {
+    const approved = JSON.parse(readFileSync("src/content/presentation/__fixtures__/natal-laco-preset.json", "utf8"));
+    expect(JSON.parse(JSON.stringify(getPreset("natal-laco")))).toEqual(approved);
+  });
+
   it("cada estilo tem efeito padrão permitido e sempre deixa desligar", () => {
     for (const p of presets) {
       expect(p.effects.allowed).toContain(p.effects.default);
@@ -175,16 +180,16 @@ describe("resolução", () => {
     });
   });
 
-  it("id registrado e ainda em preparação abre com o próprio preset (pronto para o PR visual e para rollback)", () => {
+  it("Natal abre com o próprio preset e o efeito padrão 'Estrelas de papel'", () => {
     expect(resolveExperience({ presentation: "natal-laco" })).toMatchObject({
       kind: "presentation",
       preset: { id: "natal-laco" },
-      effect: "brilho",
+      effect: "estrelas",
     });
-    // Efeito reservado e permitido pelo tema: a resolução aceita (o desenho vem no PR do tema).
-    expect(resolveEffect(getPreset("natal-laco"), { v: 1, effect: "estrelas" })).toBe("estrelas");
-    // Efeito de outro tema: cai no padrão.
-    expect(resolveEffect(getPreset("natal-laco"), { v: 1, effect: "confete" })).toBe("brilho");
+    // Efeito permitido pelo tema: a resolução aceita.
+    expect(resolveEffect(getPreset("natal-laco"), { v: 1, effect: "neve" })).toBe("neve");
+    // Efeito de outro tema: cai no padrão do Natal ("Estrelas de papel").
+    expect(resolveEffect(getPreset("natal-laco"), { v: 1, effect: "confete" })).toBe("estrelas");
   });
 
   it("tema legado → estilo mais próximo", () => {

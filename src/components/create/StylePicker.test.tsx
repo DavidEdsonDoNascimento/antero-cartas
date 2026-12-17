@@ -1,8 +1,7 @@
 /**
  * Seletor de estilos (D81): ordem de exibição separada dos ids gravados e selo
- * "Fim de ano". Hoje os temas comemorativos estão em preparação e não aparecem;
- * o segundo bloco simula o dia em que ficarem prontos, para travar a ordem e o
- * selo antes do PR visual.
+ * "Fim de ano". Hoje o Natal está liberado e o Ano-Novo em preparação (não
+ * aparece); o segundo bloco simula o dia em que o Ano-Novo também ficar pronto.
  */
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -34,22 +33,24 @@ beforeEach(() => {
   state.seasonalReady = false;
 });
 
-describe("hoje (temas em preparação)", () => {
-  it("só os cinco publicados, na ordem de sempre, sem selo nem aviso de tema futuro", () => {
+describe("hoje (Natal liberado, Ano-Novo em preparação)", () => {
+  it("os cinco publicados e o Natal logo depois do Papel e Luz, só ele com o selo", () => {
     const out = html();
     expect(labels(out).map((l) => l.split(":")[0])).toEqual([
       "Papel e Luz",
+      "Natal",
       "Romântico",
       "Romântico Noturno",
       "Floral",
       "Delicado",
     ]);
-    expect(out).not.toMatch(/Natal|Ano-Novo|Fim de ano|em breve/i);
-    expect(out).not.toContain("style-group-badge");
+    expect(labels(out)[1]).toBe("Natal: Um presente embrulhado com fita, para abrir com carinho (Fim de ano)");
+    expect(out.match(/data-testid="style-group-badge"[^>]*>Fim de ano</g)).toHaveLength(1);
+    expect(out).not.toMatch(/Ano-Novo|em breve/i);
   });
 });
 
-describe("quando os temas comemorativos ficarem prontos", () => {
+describe("quando o Ano-Novo também ficar pronto", () => {
   it("entram depois do Papel e Luz, com o selo discreto e o nome acessível completo", () => {
     state.seasonalReady = true;
     const out = html();
