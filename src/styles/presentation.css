@@ -1863,3 +1863,191 @@
 .ps-closed[data-opening] .ps-music-tag {
   opacity: 0;
 }
+
+/* ==========================================================================
+   Natal — "Laço de Presente" (D81)
+
+   Fim de tarde quente sobre linho cru. O envelope de papel kraft vem
+   embrulhado: fita de cetim vermelho-romã em cruz, laço com o lacre dourado
+   no nó e uma etiqueta com o nome. Tudo do embrulho (`.ps-xm-*`) existe só no
+   envelope do Natal (`seasonal/GiftWrap.tsx`); as regras que mexem em peças
+   compartilhadas (lacre, abas, carta) levam `.ps[data-style="natal-laco"]`.
+   ========================================================================== */
+
+/* ---- Cena ---------------------------------------------------------------- */
+.ps-scene[data-style="natal-laco"] .ps-scene__wall {
+  background:
+    radial-gradient(70% 55% at 22% 18%, rgba(255, 236, 200, 0.9) 0%, rgba(255, 236, 200, 0) 70%),
+    linear-gradient(180deg, #f3e7d4 0%, #ead9c0 100%);
+}
+
+/* Linho cru: trama fina nos dois sentidos sobre um bege quente. */
+.ps-scene[data-style="natal-laco"] .ps-scene__table {
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.1) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(0deg, rgba(110, 78, 44, 0.045) 0 1px, transparent 1px 7px),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.06) 0 2px, transparent 2px 13px),
+    linear-gradient(180deg, #e2cfb3 0%, #d4bd9c 100%);
+}
+
+.ps-scene[data-style="natal-laco"] .ps-scene__light {
+  background: radial-gradient(60% 45% at 50% 54%, rgba(255, 246, 228, 0.7), transparent 75%);
+}
+
+/* Sol de fim de tarde: faixas âmbar mais baixas e mais inclinadas que as do Papel e Luz. */
+.ps-scene[data-style="natal-laco"] .ps-window {
+  left: -20%;
+  top: -6%;
+  width: 66%;
+  height: 120%;
+  background: linear-gradient(90deg, rgba(255, 214, 150, 0.95) 0 44%, transparent 44% 52%, rgba(255, 214, 150, 0.95) 52% 100%);
+  transform: skewX(-32deg);
+  opacity: 0.5;
+  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.6) 0%, #000 45%, transparent 100%);
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.6) 0%, #000 45%, transparent 100%);
+  mix-blend-mode: soft-light;
+}
+
+.ps-scene[data-style="natal-laco"] .ps-window--2 {
+  left: 50%;
+  top: 34%;
+  width: 36%;
+  height: 90%;
+  opacity: 0.3;
+}
+
+.ps-scene[data-style="natal-laco"] .ps-scene__vignette {
+  background: radial-gradient(120% 90% at 50% 45%, transparent 55%, rgba(60, 30, 12, 0.18) 100%);
+}
+
+/* Estrelas de papel penduradas no alto, à direita (longe do título). */
+.ps-scene[data-style="natal-laco"] .ps-d-hang1 {
+  right: calc(9 * var(--s));
+  top: 0;
+  width: calc(9 * var(--s));
+}
+
+.ps-scene[data-style="natal-laco"] .ps-d-hang2 {
+  right: calc(19 * var(--s));
+  top: 0;
+  width: calc(6.5 * var(--s));
+}
+
+/* Dois grupos, longe do centro: à esquerda, pinho e laranja seca na borda da
+   mesa; à direita, canela, bolinhas e uma estrela. Em pé (celular), o grupo da
+   direita desce para o canto de baixo à esquerda: o canto de baixo à direita é
+   do botão flutuante "Criar cartinha". */
+.ps-scene[data-style="natal-laco"] .ps-d-pine1 {
+  left: calc(-9 * var(--s));
+  top: calc(58% - 14 * var(--s));
+  width: calc(44 * var(--s));
+  rotate: 6deg;
+}
+
+.ps-scene[data-style="natal-laco"] .ps-d-orange1 {
+  left: calc(14 * var(--s));
+  top: calc(58% + 3 * var(--s));
+  width: calc(12 * var(--s));
+  rotate: 18deg;
+}
+
+.ps-scene[data-style="natal-laco"] .ps-d-orange2 {
+  left: calc(4 * var(--s));
+  top: calc(58% + 9 * var(--s));
+  width: calc(10 * var(--s));
+  rotate: -30deg;
+}
+
+.ps-scene[data-style="natal-laco"] .ps-d-pine2 {
+  right: calc(-10 * var(--s));
+  bottom: calc(-2 * var(--s));
+  width: calc(40 * var(--s));
+  rotate: 188deg;
+  scale: 1 -1;
+}
+
+.ps-scene[data-style="natal-laco"] .ps-d-cinnamon {
+  right: calc(5 * var(--s));
+  top: calc(58% + 2 * var(--s));
+  width: calc(22 * var(--s));
+  rotate: -14deg;
+}
+
+.ps-scene[data-style="natal-laco"] .ps-d-bauble1 {
+  right: calc(22 * var(--s));
+  bottom: calc(9 * var(--s));
+  width: calc(7 * var(--s));
+}
+
+.ps-scene[data-style="natal-laco"] .ps-d-bauble2 {
+  right: calc(15 * var(--s));
+  bottom: calc(5 * var(--s));
+  width: calc(5.5 * var(--s));
+  rotate: -12deg;
+}
+
+.ps-scene[data-style="natal-laco"] .ps-d-star1 {
+  right: calc(31 * var(--s));
+  bottom: calc(4 * var(--s));
+  width: calc(5 * var(--s));
+  rotate: 14deg;
+}
+
+.ps-scene[data-style="natal-laco"] .ps-d-star2 {
+  right: calc(9 * var(--s));
+  top: calc(58% + 14 * var(--s));
+  width: calc(4.2 * var(--s));
+  rotate: -20deg;
+}
+
+@container (aspect-ratio < 0.75) {
+  .ps-scene[data-style="natal-laco"] .ps-d-pine2 {
+    left: calc(-12 * var(--s));
+    right: auto;
+    bottom: calc(3 * var(--s));
+    width: calc(48 * var(--s));
+    rotate: -14deg;
+    scale: 1;
+  }
+
+  .ps-scene[data-style="natal-laco"] .ps-d-bauble1 {
+    left: calc(30 * var(--s));
+    right: auto;
+    bottom: calc(6 * var(--s));
+    width: calc(8 * var(--s));
+  }
+
+  .ps-scene[data-style="natal-laco"] .ps-d-bauble2 {
+    left: calc(40 * var(--s));
+    right: auto;
+    bottom: calc(3 * var(--s));
+    width: calc(6 * var(--s));
+  }
+
+  .ps-scene[data-style="natal-laco"] .ps-d-star1 {
+    left: calc(9 * var(--s));
+    right: auto;
+    bottom: calc(24 * var(--s));
+    width: calc(6 * var(--s));
+  }
+}
+
+/* A fita desfeita: só com a carta aberta (`/c/` depois de abrir, `/presente/`). */
+.ps-scene[data-style="natal-laco"] .ps-d-ribbon {
+  left: calc(6 * var(--s));
+  bottom: calc(12 * var(--s));
+  width: calc(42 * var(--s));
+  rotate: -8deg;
+  opacity: 0;
+}
+
+.ps[data-stage="open"] .ps-scene[data-style="natal-laco"] .ps-d-ribbon {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ps[data-stage="open"] .ps-scene[data-style="natal-laco"] .ps-d-ribbon {
+    transition: opacity 0.6s ease 0.1s;
+  }
+}
+

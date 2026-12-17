@@ -83,17 +83,13 @@ describe("pontos de extensão do envelope", () => {
 });
 
 describe("estilos ainda não desenhados", () => {
-  it.each(["natal-laco", "ano-novo-amanhecer"] as const)(
-    "%s: a cena cai na composição do Papel e Luz e efeitos reservados não desenham nada",
-    (id) => {
-      const scene = renderToStaticMarkup(<Scene style={id} uid="c" fixed />);
-      const papelLuz = renderToStaticMarkup(<Scene style="papel-luz" uid="c" fixed />);
-      expect(scene).toBe(papelLuz.replace('data-style="papel-luz"', `data-style="${id}"`));
-      for (const effect of ["estrelas", "neve", "confete"] as const) {
-        expect(renderToStaticMarkup(<EffectsLayer effect={effect} style={id} uid="fx" play />)).toBe("");
-      }
-    },
-  );
+  // O Natal ganhou cena e efeitos próprios (natalTheme.test.tsx); o Ano-Novo segue na fundação.
+  it("ano-novo-amanhecer: a cena cai na composição do Papel e Luz e o confete reservado não desenha nada", () => {
+    const scene = renderToStaticMarkup(<Scene style="ano-novo-amanhecer" uid="c" fixed />);
+    const papelLuz = renderToStaticMarkup(<Scene style="papel-luz" uid="c" fixed />);
+    expect(scene).toBe(papelLuz.replace('data-style="papel-luz"', 'data-style="ano-novo-amanhecer"'));
+    expect(renderToStaticMarkup(<EffectsLayer effect="confete" style="ano-novo-amanhecer" uid="fx" play />)).toBe("");
+  });
 });
 
 describe("prévia pública /presente/", () => {

@@ -14,7 +14,10 @@
  * - Romântico: toalha rosada, buquê de rosas, velas e morangos, confete dourado;
  * - Romântico Noturno: mesa escura, três velas acesas, rosas escuras, brilho;
  * - Floral: galhos floridos nos cantos e um ramalhete de flores do campo;
- * - Delicado: linho creme, um vaso com um galho e um fio dourado.
+ * - Delicado: linho creme, um vaso com um galho e um fio dourado;
+ * - Natal (Laço de Presente): fim de tarde quente, linho cru, raminhos de
+ *   pinho, laranja seca, canela, bolinhas douradas e estrelas de papel; com a
+ *   carta aberta, a fita desfeita fica sobre a mesa.
  */
 import type { PresentationId } from "@/content/presentation/presets";
 import { Sprig } from "@/components/paper-light/icons";
@@ -31,6 +34,16 @@ import {
   Teacup,
   Wildflowers,
 } from "./decor";
+import {
+  CinnamonBundle,
+  GoldBauble,
+  HangingStar,
+  LooseRibbon,
+  OrangeSlice,
+  PaperStar,
+  PineSprig,
+  STAR_COLORS,
+} from "./seasonal/natalDecor";
 
 const PETAL_ROSE: [string, string] = ["#f3d3d8", "#d99aa6"];
 const PETAL_RED: [string, string] = ["#e06a83", "#9b2f4f"];
@@ -122,6 +135,28 @@ function Delicado({ uid }: { uid: string }) {
   );
 }
 
+function NatalLaco({ uid }: { uid: string }) {
+  const [red, gold, green] = STAR_COLORS;
+  return (
+    <>
+      <div className="ps-d ps-window" />
+      <div className="ps-d ps-window ps-window--2" />
+      <HangingStar colors={gold} drop={64} className="ps-d ps-d-hang1" />
+      <HangingStar colors={red} drop={34} className="ps-d ps-d-hang2" />
+      <PineSprig uid={`${uid}-pn1`} className="ps-d ps-d-pine1" />
+      <PineSprig uid={`${uid}-pn2`} className="ps-d ps-d-pine2" />
+      <CinnamonBundle uid={`${uid}-cn`} className="ps-d ps-d-cinnamon" />
+      <OrangeSlice uid={`${uid}-or1`} className="ps-d ps-d-orange1" />
+      <OrangeSlice uid={`${uid}-or2`} className="ps-d ps-d-orange2" />
+      <GoldBauble uid={`${uid}-gb1`} className="ps-d ps-d-bauble1" />
+      <GoldBauble uid={`${uid}-gb2`} className="ps-d ps-d-bauble2" />
+      <PaperStar colors={gold} className="ps-d ps-d-star1" />
+      <PaperStar colors={green} className="ps-d ps-d-star2" />
+      <LooseRibbon uid={`${uid}-rb`} className="ps-d ps-d-ribbon" />
+    </>
+  );
+}
+
 /**
  * Composições desenhadas. `Partial`: um estilo registrado antes de ser desenhado
  * (`ready: false`, ex.: os temas comemorativos na fundação) não tem composição e
@@ -133,6 +168,7 @@ const COMPOSITIONS: Partial<Record<PresentationId, (p: { uid: string }) => React
   noturno: Noturno,
   floral: Floral,
   delicado: Delicado,
+  "natal-laco": NatalLaco,
 };
 
 /** Estilos que esta cena sabe desenhar. O teste de presets confere contra `ready`. */
