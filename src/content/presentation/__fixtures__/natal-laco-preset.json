@@ -1,0 +1,80 @@
+{
+  "id": "natal-laco",
+  "label": "Natal",
+  "description": "Um presente embrulhado com fita, para abrir com carinho",
+  "ready": true,
+  "group": "fim-de-ano",
+  "legacyTheme": "celebracao",
+  "letter": {
+    "id": "natal-laco-v1",
+    "label": "Natal",
+    "description": "Papel creme com faixa vermelho-romã",
+    "envelopeBg": "#efe6d8",
+    "cardBg": "#fffaf2",
+    "ink": "#3a2a26",
+    "accent": "#9e2b3a",
+    "swatch": [
+      "#c9a77c",
+      "#9e2b3a"
+    ],
+    "onEnvelope": "#6e1d29",
+    "onEnvelopeMuted": "#5a4a42",
+    "onAccent": "#ffffff",
+    "accentOnCard": "#8a2534",
+    "inkMuted": "#5f4f48",
+    "heading": "serif",
+    "paper": "plain",
+    "photoFrame": "tape",
+    "tilt": -1,
+    "cardBorder": "none",
+    "cardRadius": "0.4rem",
+    "ornament": "✶",
+    "divider": "· ✶ ·",
+    "seal": "✶"
+  },
+  "envelope": {
+    "paper": [
+      "#d8bb92",
+      "#b48a5a"
+    ],
+    "pocket": [
+      "#cfae82",
+      "#a57c4f"
+    ],
+    "liner": [
+      "#9e2b3a",
+      "#f3e3c8"
+    ],
+    "stitch": "#7a5a36",
+    "seal": [
+      "#f0d48e",
+      "#c99a48",
+      "#7a5420"
+    ],
+    "sealMark": "#5e1520",
+    "shade": "#2a1408",
+    "labelInk": "#4a2a16"
+  },
+  "scene": {
+    "base": "#ece2d2",
+    "text": "#3a2a26",
+    "textMuted": "#5a4a42",
+    "textBackdrop": "#fffaf2",
+    "button": "#9e2b3a",
+    "onButton": "#ffffff",
+    "dark": false
+  },
+  "effects": {
+    "default": "estrelas",
+    "allowed": [
+      "none",
+      "estrelas",
+      "neve",
+      "brilho"
+    ]
+  },
+  "opening": {
+    "ms": 2500,
+    "effectsAt": 1500
+  }
+}

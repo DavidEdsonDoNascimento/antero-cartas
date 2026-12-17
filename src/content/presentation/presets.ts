@@ -402,17 +402,16 @@ export const presets: readonly PresentationPreset[] = [
     effects: { default: "brilho", allowed: ["none", "brilho", "petalas"] },
   },
   /*
-   * Temas comemorativos. Com `ready: false` nada disto chega ao cliente: o
-   * editor não oferece e o servidor recusa gravar. Natal: cena, embrulho
-   * (`seasonal/GiftWrap`), abertura própria e "Estrelas de papel" desenhados,
-   * aguardando a liberação. Ano-Novo: só a fundação (cores provisórias, sem
-   * cena nem efeito próprios).
+   * Temas comemorativos. Natal (`ready: true`): cena, embrulho
+   * (`seasonal/GiftWrap`), abertura própria e "Estrelas de papel". Ano-Novo:
+   * só a fundação (cores provisórias, sem cena nem efeito próprios); com
+   * `ready: false` o editor não o oferece e o servidor recusa gravá-lo.
    */
   {
     id: "natal-laco",
     label: "Natal",
     description: "Um presente embrulhado com fita, para abrir com carinho",
-    ready: false,
+    ready: true,
     group: "fim-de-ano",
     legacyTheme: "celebracao",
     letter: {
