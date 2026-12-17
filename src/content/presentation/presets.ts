@@ -440,8 +440,9 @@ export const presets: readonly PresentationPreset[] = [
       pocket: ["#cfae82", "#a57c4f"],
       liner: ["#9e2b3a", "#f3e3c8"],
       stitch: "#7a5a36",
-      seal: ["#c2414f", "#9e2b3a", "#5e1520"],
-      sealMark: "#f6e3cf",
+      // Lacre de cera dourada: é o nó do laço vermelho, e precisa se destacar dele.
+      seal: ["#f0d48e", "#c99a48", "#7a5420"],
+      sealMark: "#5e1520",
       shade: "#2a1408",
       labelInk: "#4a2a16",
     },

@@ -12,6 +12,7 @@ import { CardExperience } from "@/components/card/CardExperience";
 import { RecipientExperience } from "@/components/presentation/RecipientExperience";
 import { Scene } from "@/components/presentation/Scene";
 import { Envelope } from "@/components/presentation/Envelope";
+import { envelopeFront } from "@/components/presentation/seasonal/envelopeDressing";
 import { GiftShareButton } from "@/components/share/GiftShareButton";
 import { presentationFontVars } from "@/components/presentation/fonts";
 
@@ -124,7 +125,13 @@ export default async function CartaPage({
         preset={preset}
         effect={effect}
         scene={<Scene style={preset.id} uid="c" fixed />}
-        envelope={<Envelope palette={preset.envelope} uid="c-env" label={recipient ? `Para ${recipient}` : "Para você"} />}
+        envelope={(
+          <Envelope
+            palette={preset.envelope}
+            uid="c-env"
+            {...envelopeFront(preset.id, "c-env", recipient ? `Para ${recipient}` : "Para você")}
+          />
+        )}
         share={share}
       />
     </div>
